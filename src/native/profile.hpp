@@ -128,6 +128,7 @@ inline constexpr RvaPair nativeAddresses[] = {
     {0x656060, 0x656060},
     {0x6560d0, 0x6560d0},
     {0x656330, 0x656330},
+    {0x657520, 0x657520}, // Sphere Grid input fill (auto-advance)
     {0x6583e0, 0x6583e0},
     {0x6598a0, 0x6598a0},
     {0x659950, 0x659950},

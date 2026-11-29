@@ -181,9 +181,9 @@ void tick(Event& e) {
     step(grid);
     if(pendingPress) {
         const auto s=e.args[1];const auto bits=static_cast<uint16_t>(pendingPress);pendingPress=0;
-        write<uint16_t>(s,static_cast<uint16_t>(read<uint16_t>(s)|bits));     // held
-        write<uint16_t>(s+2,static_cast<uint16_t>(read<uint16_t>(s+2)|bits)); // pressed edge
-        write<uint16_t>(s+6,static_cast<uint16_t>(read<uint16_t>(s+6)|bits)); // repeat
+        // A real press sets all five words (held, pressed, previous, and both
+        // repeat words); row menus read the second repeat word (+8).
+        for(unsigned offset=0;offset<=8;offset+=2) write<uint16_t>(s+offset,static_cast<uint16_t>(read<uint16_t>(s+offset)|bits));
     }
 }
 }

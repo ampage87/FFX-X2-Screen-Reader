@@ -106,7 +106,8 @@ AdvanceBranch measure(const Graph& g,int fork,int first,const SphereStock& stock
     return b;
 }
 int rank(const AdvanceBranch& b) {
-    if(b.continuesPath || b.shape==AdvanceShape::Long) return 9;
+    if(b.continuesPath) return 9;
+    if(b.shape==AdvanceShape::Long) return 8;
     return b.shape==AdvanceShape::DeadEnd?0:b.shape==AdvanceShape::EndsAtLock?1:2;
 }
 // A branch is worth entering only for something to do there: a node that needs
@@ -158,7 +159,8 @@ AdvancePlan sphereAdvancePlan(const GridSnapshot& grid,const SphereStock& stock,
     plan.at=g.at;
     const unsigned levels=grid.levels[grid.character];
     const auto& here=grid.nodes[g.at];
-    if(g.needs(g.at) && sphereAdvanceStandard(here.sphere)) {
+    const bool walkedPast=std::find(choices.walkPast.begin(),choices.walkPast.end(),g.at)!=choices.walkPast.end();
+    if(g.needs(g.at) && sphereAdvanceStandard(here.sphere) && !walkedPast) {
         if(have(stock,here.sphere)) {plan.kind=AdvanceKind::ActivateHere;plan.target=plan.activate=g.at;plan.sphere=here.sphere;return plan;}
         plan.kind=AdvanceKind::StopMissing;plan.target=g.at;plan.sphere=here.sphere;return plan;
     }
@@ -249,22 +251,30 @@ std::wstring spheresText(const std::map<unsigned,unsigned>& spheres) {
     for(const auto& [id,n]:spheres) parts.push_back(std::to_wstring(n)+L" "+sphereItemLabel(id));
     return join(parts,L", ");
 }
-std::wstring way(const GridSnapshot& grid,int from,int to) {return sphereNextText(grid,GridRoute{{from,to}});}
+// "up to Esuna, node 337" when one arrow selects it; otherwise just the node,
+// without the cursor hint that names F6.
+std::wstring way(const GridSnapshot& grid,int from,int to) {
+    auto text=sphereNextText(grid,GridRoute{{from,to}});
+    if(text.empty() || text.find(L"F6")!=std::wstring::npos || text.find(L"No direct")!=std::wstring::npos) return L"to "+sphereNodeLabel(grid,to);
+    return text;
+}
 std::wstring branchText(const GridSnapshot& grid,const AdvanceBranch& b,int fork,size_t index) {
     std::wstring text=L"Branch "+std::to_wstring(index+1)+L", "+way(grid,fork,b.first)+L": ";
-    if(b.continuesPath || b.shape==AdvanceShape::Long) {
+    if(b.continuesPath) {
         text+=b.shape==AdvanceShape::Long?L"main path, "+std::to_wstring(BranchCap)+L" or more nodes":L"main path, "+count(b.nodes,L"node",L"nodes");
+    } else if(b.shape==AdvanceShape::Long) {
+        text+=std::to_wstring(BranchCap)+L" or more nodes";
     } else {
         text+=count(b.nodes,L"node",L"nodes")+L", ";
         text+=b.shape==AdvanceShape::DeadEnd?L"dead end":b.shape==AdvanceShape::EndsAtLock?L"ends at "+sphereNodeLabel(grid,b.lock):L"rejoins at "+sphereNodeLabel(grid,b.rejoin);
     }
-    if(b.continuesPath || b.shape==AdvanceShape::Long) return text;
-    if(!b.spheres.empty()) text+=L", needs "+spheresText(b.spheres);
+    if(b.continuesPath) return text;
+    if(!b.spheres.empty()) text+=(b.shape==AdvanceShape::Long?L", the first of them need ":L", needs ")+spheresText(b.spheres);
     if(!b.abilities.empty()) {
         std::vector<std::wstring> names;for(int a:b.abilities) names.push_back(grid.nodes[a].name);
         text+=(names.size()==1?L", ability ":L", abilities ")+join(names,L", ");
     }
-    if(b.levels) text+=L", "+count(b.levels,L"Sphere Level",L"Sphere Levels")+L" there and back";
+    if(b.levels && b.shape!=AdvanceShape::Long) text+=L", "+count(b.levels,L"Sphere Level",L"Sphere Levels")+L" there and back";
     if(!b.affordable) text+=L", not enough spheres for all of it";
     if(b.rare) text+=L", includes a node that needs a rare sphere";
     return text;
@@ -280,7 +290,9 @@ std::wstring planText(const GridSnapshot& grid,const AdvancePlan& plan) {
     case AdvanceKind::AskKey:return L"Stop at "+label(plan.target)+L". You have "+std::to_wstring(sphereStock(plan.sphere))+L" "+sphereItemLabel(plan.sphere)+L". Auto-advance will ask whether to use it";
     case AdvanceKind::StopMissing:return L"Stop. "+label(plan.target)+L" needs a "+sphereItemLabel(plan.sphere)+L" and you have none";
     case AdvanceKind::StopRare:return L"Stop. "+label(plan.target)+L" needs a "+sphereItemLabel(plan.sphere)+L". Auto-advance leaves rare spheres to you";
-    case AdvanceKind::StopLevels:return L"Stop. No Sphere Levels to move"+(plan.target>=0?L". Next is "+label(plan.target):std::wstring{});
+    case AdvanceKind::StopLevels:
+        if(plan.activate>=0) return L"Use "+sphereItemLabel(plan.sphere)+L" on "+label(plan.activate)+L", then stop: no Sphere Levels to move there";
+        return L"Stop. No Sphere Levels to move"+(plan.target>=0?L". Next is "+label(plan.target):std::wstring{});
     case AdvanceKind::StopLocked:return L"Stop. The only way on is locked and you have no key";
     case AdvanceKind::StopEnd:return L"Stop. Nothing left to activate from here";
     default:return L"Auto-advance cannot read this grid";
@@ -331,12 +343,17 @@ struct Session {
     AdvanceChoices choices;
     Prompt prompt=Prompt::None;int at=-1;std::vector<int> options;unsigned key=0;
     bool run=false;
+    std::vector<int> announcedLocks;
 } session;
 std::atomic<unsigned> choiceCount{0};
 void clearPrompt() {session.prompt=Session::Prompt::None;session.options.clear();choiceCount.store(0,std::memory_order_release);}
 std::wstring notices(const GridSnapshot& grid,const AdvancePlan& plan) {
     std::vector<std::wstring> parts;
-    for(int lock:plan.passedLocks) parts.push_back(L"Passing "+sphereNodeLabel(grid,lock)+L", no key");
+    for(int lock:plan.passedLocks) {
+        auto& said=session.announcedLocks;
+        if(std::find(said.begin(),said.end(),lock)!=said.end()) continue;
+        said.push_back(lock);parts.push_back(L"Passing "+sphereNodeLabel(grid,lock)+L", no key");
+    }
     for(int tip:plan.leftRare) parts.push_back(sphereNodeLabel(grid,tip)+L" is left for a "+sphereItemLabel(grid.nodes[tip].sphere));
     for(int tip:plan.leftMissing) parts.push_back(sphereNodeLabel(grid,tip)+L" skipped, no "+sphereItemLabel(grid.nodes[tip].sphere));
     return parts.empty()?std::wstring{}:join(parts,L". ")+L". ";
@@ -394,8 +411,12 @@ void sphereAdvanceKey(bool shift,unsigned key) {
             sphereEmit(prefix+planText(grid,plan)+L". Press F to walk past it without activating it.",true,"sphere-advance");
         } else sphereEmit(prefix+planText(grid,plan)+L".",true,"sphere-advance");
         return;
+    case AdvanceKind::StopLevels:
+        if(plan.activate<0) {s.run=false;sphereEmit(prefix+planText(grid,plan)+L".",true,"sphere-advance");return;}
+        [[fallthrough]]; // activation needs no Sphere Levels: activate, then stop
     case AdvanceKind::ActivateHere:case AdvanceKind::ActivateTip:case AdvanceKind::Step:case AdvanceKind::Return: {
         SphereDriveJob job;job.epoch=generation();job.character=grid.character;job.at=plan.at;job.run=s.run;
+        if(plan.kind==AdvanceKind::StopLevels) {s.run=false;job.run=false;}
         if(plan.kind==AdvanceKind::Return || plan.kind==AdvanceKind::Step) job.moveTo=plan.target;
         if(plan.activate>=0) {job.useNode=plan.activate;job.sphere=plan.sphere;}
         if(!sphereDriveStart(job)) {s.run=false;sphereEmit(L"Auto-advance is busy. Press F again.",true,"sphere-advance");return;}

@@ -110,6 +110,24 @@ int main() {
         auto p=sphereAdvancePlan(g,plenty());
         check(p.kind==AdvanceKind::StopLevels && p.target==2,"no Sphere Levels stops with the next node named");
     }
+    // 5b. No levels, but the next node is linked: activate it, then stop.
+    {
+        auto g=standardGrid(0);g.levels[0]=0;g.positions[0]=2;
+        for(auto& l:g.links) if((l.a==0 && l.b==2) || (l.a==2 && l.b==0)) l.travelled=1;
+        auto p=sphereAdvancePlan(g,plenty());
+        check(p.kind==AdvanceKind::StopLevels && p.activate==3 && p.sphere==AbilitySphere,"0 levels still activates linked Cheer");
+    }
+    // 5c. Standing on a node walked past for lack of a sphere: plan onward.
+    {
+        auto g=standardGrid(0);auto stock=plenty();stock[AbilitySphere]=0;
+        g.positions[0]=2;for(auto& l:g.links) if((l.a==0 && l.b==2) || (l.a==2 && l.b==0)) l.travelled=1;
+        AdvanceChoices c;c.walkPast={3};
+        auto p=sphereAdvancePlan(g,stock,c);
+        check(p.kind==AdvanceKind::Step && p.target==3,"walking past Cheer moves onto it");
+        sphereAdvanceApply(g,stock,p);
+        p=sphereAdvancePlan(g,stock,c);
+        check(!(p.kind==AdvanceKind::StopMissing && p.target==3),"on the walked-past node, plan onward instead of stopping there");
+    }
     // 6. Yuna's starting Esuna and Cure are activated but never walked: that
     // spur holds nothing, so there is no fork and she heads down the main path.
     {
