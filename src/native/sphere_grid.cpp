@@ -5,6 +5,7 @@
 #include "settings.hpp"
 #include "sphere_grid.hpp"
 #include "sphere_jump.hpp"
+#include "sphere_advance.hpp"
 #include "status_review.hpp"
 #include <atomic>
 
@@ -186,6 +187,8 @@ void installSphereGrid() {
     hotkeyWhen(VK_F2,openSpherePathMenu,keyContext); hotkeyWhen(VK_F3,openSpherePlanner,keyContext);
     hotkeyWhen(VK_F4,[](bool) { sphereSectionKey(false); },keyContext); hotkeyWhen(VK_F5,[](bool) { sphereSectionKey(true); },keyContext);
     hotkeyWhen('O',sphereOrientationKey,keyContext);
+    // F advances, Shift+F keeps advancing, Ctrl+F previews (sphere_advance.cpp).
+    hotkeyWhen('F',[](bool shift) { sphereAdvanceKey(shift,(GetKeyState(VK_CONTROL)&0x8000)?1u:0u); },keyContext);
     hook(0x648910,activationBefore,activationAfter);
     hook(0x656160,movementBefore,movementAfter);
     hook(0x648c80,preparingMovement,nullptr);

@@ -764,6 +764,15 @@ Yes/No choice.
 F2/F3/F4/F5/O/S and node entry on F6 are active only in the Sphere Grid. Overdrive auto-success is
 changed in the F8 mod menu.
 
+**Ctrl + F** — auto-advance preview. Says what auto-advance would do next on
+the Sphere Grid (activate a node with a Power, Mana, Speed or Ability Sphere, move,
+walk back from a finished branch, or stop) and where **Shift + F** would stop:
+a fork, a lock you hold the key for, a missing sphere, no Sphere Levels or the end
+of the area. At a fork it lists each branch with its size, spheres, abilities and
+Sphere Level cost, and recommends one. It changes nothing in the game. **F** and
+**Shift + F** will step through the grid once stepping is finished; for now they
+speak the same preview. [Design and status](features/menus/sphere_auto_advance.md).
+
 **S** — read out how many S.Lv (Sphere Levels) each party character
 currently has available to spend. Speaks every party member in turn, for
 example *"Tidus 3, Yuna 5, Auron 0, Kimahri 0, Wakka 1, Lulu 2, Rikku 4"*.

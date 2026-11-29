@@ -5,6 +5,7 @@
 #include "events.hpp"
 #include "controller.hpp"
 #include "nav_audio.hpp"
+#include "sphere_advance.hpp"
 #include <atomic>
 #include <cstring>
 #include <algorithm>
@@ -144,6 +145,7 @@ void consume(const speechq::Header& header,const std::wstring& data) {
     case SphereWork::Key:spherePlannerKey(packet.key,packet.shift);break;
     case SphereWork::Section:sphereSectionKey(packet.shift,packet.cursor);break;
     case SphereWork::Orientation:sphereOrientationKey(packet.shift);break;
+    case SphereWork::Advance:sphereAdvanceKey(packet.shift,packet.key);break;
     case SphereWork::Clear:clearSphereTargets();break;
     case SphereWork::Reset:resetSpherePlanner();break;
     }
@@ -154,7 +156,7 @@ bool queueSphereWork(SphereWork work,bool shift,unsigned key,bool cursor) {
     if(!nativeGameThread()) return !spherePreparationOwner();
     if(!started.load(std::memory_order_acquire)) {output(L"Sphere Grid preparation is unavailable",true,"sphere-pressure");return true;}
     Packet packet;packet.work=work;packet.epoch=generation();packet.revision=revision.load();packet.shift=shift;packet.key=key;packet.cursor=cursor;packet.open=sphereGridOpen();
-    if(work==SphereWork::Abilities || (work==SphereWork::Paths && !shift) || work==SphereWork::Section || work==SphereWork::Orientation) {
+    if(work==SphereWork::Abilities || (work==SphereWork::Paths && !shift) || work==SphereWork::Section || work==SphereWork::Orientation || work==SphereWork::Advance) {
         unsigned token=(nextToken.fetch_add(1)+1)&~Writing;if(!token) token=(nextToken.fetch_add(1)+1)&~Writing;
         for(unsigned i=0;i<Slots;++i) {unsigned empty=0;if(tickets[i].compare_exchange_strong(empty,token|Writing,std::memory_order_acquire)) {packet.slot=i;break;}}
         if(packet.slot==Slots) {output(L"Sphere Grid preparation is busy. Try the command again after it recovers.",true,"sphere-pressure");return true;}
