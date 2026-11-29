@@ -5,17 +5,31 @@ set "REPO_ROOT=%~dp0..\.."
 set "DEV_DEFINE=/DFFX_DEV_UTILITIES"
 set "BUILD_FLAVOR="
 set "DO_DEPLOY="
+set "FAST_BUILD="
+set "PARALLEL="
 :arguments
 if "%~1"=="" goto configured
 if /I "%~1"=="--deploy" set "DO_DEPLOY=1"
 if /I "%~1"=="--no-deploy" set "DO_DEPLOY="
 if /I "%~1"=="--release" set "BUILD_FLAVOR=--release"
 if /I "%~1"=="--test-build" set "BUILD_FLAVOR=--test-build"
+if /I "%~1"=="--fast" set "FAST_BUILD=1"
 shift /1
 goto arguments
 :configured
 if defined CODEX_BUILD_JOB_NAME goto budgeted
+if defined FAST_BUILD goto fast
 python "%REPO_ROOT%\tools\run-build.py" -- cmd.exe /d /c call "%~f0" %BUILD_FLAVOR%
+if errorlevel 1 exit /b %ERRORLEVEL%
+if not defined DO_DEPLOY exit /b 0
+call "%PROXY_DIR%deploy.bat"
+exit /b %ERRORLEVEL%
+
+:: --fast: build directly with every core (cl /MP), without the resource-capped
+:: runner, and reuse an existing SDL3.dll. The default path is unchanged.
+:fast
+set "PARALLEL=/MP"
+call :build
 if errorlevel 1 exit /b %ERRORLEVEL%
 if not defined DO_DEPLOY exit /b 0
 call "%PROXY_DIR%deploy.bat"
@@ -28,6 +42,7 @@ if defined DO_DEPLOY (
 )
 "%CODEX_BUILD_PYTHON%" "%REPO_ROOT%\tools\run-build.py" --verify
 if errorlevel 1 exit /b 1
+:build
 if defined BUILD_FLAVOR set "DEV_DEFINE="
 call "%REPO_ROOT%\tools\env.bat"
 if errorlevel 1 exit /b 1
@@ -42,8 +57,10 @@ if not exist "%HOOK_ROOT%\bin\MinHook.x86.lib" (
     exit /b 1
 )
 if not exist "%REPO_ROOT%\install\native" mkdir "%REPO_ROOT%\install\native"
+if defined FAST_BUILD if exist "%REPO_ROOT%\install\native\SDL3.dll" goto sdl_ready
 call "%PROXY_DIR%..\native\build_sdl3.bat"
 if errorlevel 1 exit /b 1
+:sdl_ready
 pushd "%PROXY_DIR%..\native"
 rc /nologo /fo "%REPO_ROOT%\install\native\audio_assets.res" audio_assets.rc
 set "BUILD_RC=%ERRORLEVEL%"
@@ -52,7 +69,7 @@ if not "%BUILD_RC%"=="0" exit /b %BUILD_RC%
 rc /nologo /fo "%REPO_ROOT%\install\native\version.res" "%PROXY_DIR%version.rc"
 if errorlevel 1 exit /b 1
 pushd "%REPO_ROOT%\install\native"
-cl /nologo /W4 /O2 /std:c++17 /EHa /MT /LD %DEV_DEFINE% /I"%HOOK_ROOT%\include" /I"%SDL3_SOURCE%\include" /Fe:dinput8.dll "%PROXY_DIR%dinput8_proxy.cpp" "%PROXY_DIR%..\native\*.cpp" audio_assets.res version.res /link /MAP:dinput8.map /DEF:"%PROXY_DIR%dinput8.def" "%HOOK_ROOT%\bin\MinHook.x86.lib" user32.lib gdi32.lib dxguid.lib advapi32.lib
+cl /nologo %PARALLEL% /W4 /O2 /std:c++17 /EHa /MT /LD %DEV_DEFINE% /I"%HOOK_ROOT%\include" /I"%SDL3_SOURCE%\include" /Fe:dinput8.dll "%PROXY_DIR%dinput8_proxy.cpp" "%PROXY_DIR%..\native\*.cpp" audio_assets.res version.res /link /MAP:dinput8.map /DEF:"%PROXY_DIR%dinput8.def" "%HOOK_ROOT%\bin\MinHook.x86.lib" user32.lib gdi32.lib dxguid.lib advapi32.lib
 set "BUILD_RC=%ERRORLEVEL%"
 popd
 if not "%BUILD_RC%"=="0" exit /b %BUILD_RC%
