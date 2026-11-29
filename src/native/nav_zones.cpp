@@ -127,6 +127,69 @@ std::vector<Point> interactionAnchors(const InteractionZone& zone,Point player) 
     return anchors;
 }
 
+// Per-floor goals. interactionAnchors samples a few points of the zone, which
+// misses floors that meet the zone elsewhere, such as a narrow stair strip
+// crossing an exit line between its sampled thirds, or the upper part of a
+// stair that rises into a raised doorway. These points come from the actual
+// triangle and are still validated by the shared endpoint/crossing checks.
+Point closestOnTriangleXZ(const Triangle& t,Point p) {
+    const auto a=t.points[0],b=t.points[1],c=t.points[2];
+    const double det=(b.z-c.z)*(a.x-c.x)+(c.x-b.x)*(a.z-c.z);
+    if(std::abs(det)>1e-8) {
+        const double u=((b.z-c.z)*(p.x-c.x)+(c.x-b.x)*(p.z-c.z))/det;
+        const double v=((c.z-a.z)*(p.x-c.x)+(a.x-c.x)*(p.z-c.z))/det;
+        if(u>=0 && v>=0 && u+v<=1) return {p.x,p.y,p.z};
+    }
+    Point best=t.points[0];double d=std::numeric_limits<double>::infinity();
+    for(unsigned i=0;i<3;++i) {
+        const auto q=onSegment(t.points[i],t.points[(i+1)%3],p);const double value=distanceXZ(q,p);
+        if(value<d) {d=value;best={q.x,p.y,q.z};}
+    }
+    return best;
+}
+std::vector<Point> floorAnchors(const InteractionZone& zone,const Triangle& t) {
+    std::vector<Point> out;
+    if(!zone.valid || zone.contactRadius>0 || !t.valid) return out;
+    const Point centroid{t.center.x,zone.center.y,t.center.z};
+    if(zone.shape==2) {
+        const auto a=zone.center,b=zone.end;
+        const double x=b.x-a.x,z=b.z-a.z,length=std::hypot(x,z);
+        if(length<1e-6) return out;
+        // Clip the segment to the triangle in X/Z.
+        double low=0,high=1;bool inside=true;
+        for(unsigned i=0;i<3 && inside;++i) {
+            const auto p=t.points[i],q=t.points[(i+1)%3],r=t.points[(i+2)%3];
+            const double ex=q.x-p.x,ez=q.z-p.z;
+            const auto side=[&](double px,double pz) {return ex*(pz-p.z)-ez*(px-p.x);};
+            const double sign=side(r.x,r.z)>=0?1:-1;
+            const double s0=side(a.x,a.z)*sign,s1=side(b.x,b.z)*sign;
+            if(s0<0 && s1<0) inside=false;
+            else if(s0<0) low=std::max(low,s0/(s0-s1));
+            else if(s1<0) high=std::min(high,s0/(s0-s1));
+        }
+        const double nx=-z/length,nz=x/length;
+        if(inside && low<=high) {
+            for(double f:{low,(low+high)/2,high}) {
+                const Point m{a.x+f*x,a.y+f*(b.y-a.y),a.z+f*z};
+                out.push_back(m);
+                if(zone.crossing) for(double d:{.3,.6,.95}) {
+                    out.push_back({m.x+nx*d,m.y,m.z+nz*d});out.push_back({m.x-nx*d,m.y,m.z-nz*d});
+                }
+            }
+        } else {
+            // Nearest approach of a floor that stops short of the line.
+            const auto q=onSegment(a,b,centroid);out.push_back(closestOnTriangleXZ(t,q));
+        }
+        return out;
+    }
+    const auto target=onShape(zone,centroid);
+    out.push_back(closestOnTriangleXZ(t,{target.x,zone.center.y,target.z}));
+    out.push_back(onShape(zone,centroid));
+    for(const auto& p:t.points) out.push_back(onShape(zone,{p.x,zone.center.y,p.z}));
+    for(auto& p:out) p.y=zone.center.y;
+    return out;
+}
+
 bool clearsPedestal(const std::vector<Point>& points,const InteractionZone& zone) {
     if(points.empty()) return false;
     for(size_t i=1;i<points.size();++i) {
@@ -267,7 +330,8 @@ std::vector<Point> interactionRoute(const Mesh& mesh,Point player,const Interact
         nav::checkComputation();
         const auto [value,at]=pending.top(); pending.pop(); if(value!=cost[at]) continue;
         const auto& triangle=mesh.triangles[at];
-        for(const auto anchor:anchors) {
+        auto local=anchors;{const auto extra=floorAnchors(zone,triangle);local.insert(local.end(),extra.begin(),extra.end());}
+        for(const auto anchor:local) {
             auto p=onFloor(triangle,anchor); if(mesh.fixedHeight) p.y=player.y;
             if(zone.crossing && zone.shape==2?!lineEndpoint(zone,p,horizontal):!interactionEndpoint(zone,p,horizontal)) continue;
             const double candidate=value+(at==start?distanceXZ(player,p):distanceXZ(triangle.center,p));
@@ -407,13 +471,19 @@ bool destinationUnreachable(const Mesh& mesh,Point player,const Entity& target) 
                 triangle.collision!=0 && triangle.collision!=2;
         };
         const auto& terrain=mesh.terrain.empty()?mesh.triangles:mesh.terrain;
-        if(std::none_of(terrain.begin(),terrain.end(),[&](const Triangle& t) {nav::checkComputation();return gate(t);})) return false;
-        auto ungated=mesh;
-        for(auto& triangle:ungated.triangles) {nav::checkComputation();if(gate(triangle)) triangle.collision=0;}
-        for(auto& triangle:ungated.terrain) {nav::checkComputation();if(gate(triangle)) triangle.collision=0;}
-        // This counterfactual mesh is used only to prove a native collision
-        // gate removed an otherwise valid path. It never supplies walking/audio.
-        return findTriangle(ungated,player)==start && !interactionRoute(ungated,player,target.zone,target.swimApproach).empty();
+        if(std::any_of(terrain.begin(),terrain.end(),[&](const Triangle& t) {nav::checkComputation();return gate(t);})) {
+            auto ungated=mesh;
+            for(auto& triangle:ungated.triangles) {nav::checkComputation();if(gate(triangle)) triangle.collision=0;}
+            for(auto& triangle:ungated.terrain) {nav::checkComputation();if(gate(triangle)) triangle.collision=0;}
+            // This counterfactual mesh is used only to prove a native collision
+            // gate removed an otherwise valid path. It never supplies walking/audio.
+            if(findTriangle(ungated,player)==start && !interactionRoute(ungated,player,target.zone,target.swimApproach).empty()) return true;
+        }
+        // Water crossings and swimming keep their own shoreline rules.
+        if(mesh.crossWater || mesh.fixedHeight) return false;
+        // Otherwise fall through: an exit is hidden only when its crossing
+        // lies on floor that no walkable adjacency connects to the player,
+        // such as an upper gallery entered from another room.
     }
     if(mesh.openPlane) return false;
     if(!target.zone.valid) {
@@ -437,7 +507,8 @@ bool destinationUnreachable(const Mesh& mesh,Point player,const Entity& target) 
     for(unsigned i=0;i<mesh.triangles.size();++i) {
         nav::checkComputation();
         const auto& triangle=mesh.triangles[i]; if(!triangle.valid) continue;
-        for(const auto anchor:anchors) {
+        auto local=anchors;{const auto extra=floorAnchors(target.zone,triangle);local.insert(local.end(),extra.begin(),extra.end());}
+        for(const auto anchor:local) {
             auto candidate=onFloor(triangle,anchor); if(mesh.fixedHeight) candidate.y=player.y;
             if(target.zone.crossing && target.zone.shape==2?!lineEndpoint(target.zone,candidate,mesh.fixedHeight && target.swimApproach):!interactionEndpoint(target.zone,candidate,mesh.fixedHeight && target.swimApproach)) continue;
             endpoint=true;
