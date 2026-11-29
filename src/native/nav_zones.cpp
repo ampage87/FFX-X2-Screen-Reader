@@ -482,9 +482,13 @@ bool destinationUnreachable(const Mesh& mesh,Point player,const Entity& target) 
         // Water crossings and swimming keep their own shoreline rules.
         if(mesh.crossWater || mesh.fixedHeight) return false;
         // Otherwise fall through: an exit is hidden only when its crossing
-        // lies on floor that no walkable adjacency connects to the player,
-        // such as an upper gallery entered from another room.
+        // lies on floor that no walkable adjacency connects to the player and
+        // that is higher than all of the player's floor, such as an upper
+        // gallery entered from another room. A lower separate floor can be a
+        // swimming basin entered through a native shoreline script, so exits
+        // there stay listed.
     }
+    const bool isExit=target.category==L"Exit";
     if(mesh.openPlane) return false;
     if(!target.zone.valid) {
         const int end=findTriangle(mesh,target.position);
@@ -503,6 +507,10 @@ bool destinationUnreachable(const Mesh& mesh,Point player,const Entity& target) 
             if(t.valid && (t.collision==0 || t.collision==2)) { connected[next]=true; pending.push_back(next); }
         }
     }
+    // Native Y grows downward: the smallest Y is the highest floor point.
+    double highest=std::numeric_limits<double>::infinity();
+    if(isExit) for(unsigned i=0;i<mesh.triangles.size();++i) if(connected[i])
+        for(const auto& p:mesh.triangles[i].points) highest=std::min(highest,p.y);
     bool endpoint=false;
     for(unsigned i=0;i<mesh.triangles.size();++i) {
         nav::checkComputation();
@@ -511,8 +519,13 @@ bool destinationUnreachable(const Mesh& mesh,Point player,const Entity& target) 
         for(const auto anchor:local) {
             auto candidate=onFloor(triangle,anchor); if(mesh.fixedHeight) candidate.y=player.y;
             if(target.zone.crossing && target.zone.shape==2?!lineEndpoint(target.zone,candidate,mesh.fixedHeight && target.swimApproach):!interactionEndpoint(target.zone,candidate,mesh.fixedHeight && target.swimApproach)) continue;
-            endpoint=true;
             if(connected[i]) return false;
+            if(isExit) {
+                double lowest=-std::numeric_limits<double>::infinity();
+                for(const auto& p:triangle.points) lowest=std::max(lowest,p.y);
+                if(!(lowest<highest-1)) return false;
+            }
+            endpoint=true;
         }
     }
     return endpoint;
