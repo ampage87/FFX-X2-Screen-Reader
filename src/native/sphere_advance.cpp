@@ -5,6 +5,8 @@
 #ifndef FFX_ADVANCE_CORE_ONLY
 #include "sphere_owned.hpp"
 #include "events.hpp"
+#include "sphere_drive.hpp"
+#include <atomic>
 #endif
 #include <algorithm>
 #include <functional>
@@ -67,6 +69,7 @@ AdvanceBranch measure(const Graph& g,int fork,int first,const SphereStock& stock
         if(g.grid.nodes[u].ability) b.abilities.push_back(u);
     }
     for(const auto& [id,count]:b.spheres) if(sphereAdvanceStandard(id) && have(stock,id)<count) b.affordable=false;
+    if(b.lock>=0 && g.grid.nodes[b.lock].sphere && have(stock,g.grid.nodes[b.lock].sphere)) b.keyAhead=true;
     b.shape=capped?AdvanceShape::Long:b.rejoin>=0?AdvanceShape::Rejoins:b.lock>=0?AdvanceShape::EndsAtLock:AdvanceShape::DeadEnd;
     // Levels: a node must be stood on when something below it needs a sphere
     // (activation reaches linked nodes). New links cost one level each; each
@@ -106,7 +109,11 @@ int rank(const AdvanceBranch& b) {
     if(b.continuesPath || b.shape==AdvanceShape::Long) return 9;
     return b.shape==AdvanceShape::DeadEnd?0:b.shape==AdvanceShape::EndsAtLock?1:2;
 }
-bool worthwhile(const AdvanceBranch& b) {return b.activations || b.shape==AdvanceShape::Long || b.continuesPath;}
+// A branch is worth entering only for something to do there: a node that needs
+// a sphere, an unexplored long stretch, or a lock the player holds the key for.
+// Staying on the Standard path is not enough by itself: nodes that are already
+// activated but never walked (a character's starting nodes) lead nowhere.
+bool worthwhile(const AdvanceBranch& b) {return b.activations || b.shape==AdvanceShape::Long || b.keyAhead;}
 }
 bool sphereAdvanceStandard(unsigned item) {return item==PowerSphere || item==ManaSphere || item==SpeedSphere || item==AbilitySphere;}
 SphereStock sphereAdvanceStock(const GridSnapshot& grid) {
@@ -315,13 +322,90 @@ std::wstring sphereAdvancePreviewText(const GridSnapshot& start,const SphereStoc
     }
     return join(parts,L". ")+L".";
 }
-void sphereAdvanceKey(bool shift,unsigned control) {
-    if(queueSphereWork(SphereWork::Advance,shift,control)) return;
+namespace {
+// Preparation-owner state for F / Shift+F. choiceCount is the only part the
+// game thread reads (to enable the 1 to 4 keys).
+struct Session {
+    enum class Prompt {None,Fork,Key};
+    unsigned epoch=0;int character=-1;
+    AdvanceChoices choices;
+    Prompt prompt=Prompt::None;int at=-1;std::vector<int> options;unsigned key=0;
+    bool run=false;
+} session;
+std::atomic<unsigned> choiceCount{0};
+void clearPrompt() {session.prompt=Session::Prompt::None;session.options.clear();choiceCount.store(0,std::memory_order_release);}
+std::wstring notices(const GridSnapshot& grid,const AdvancePlan& plan) {
+    std::vector<std::wstring> parts;
+    for(int lock:plan.passedLocks) parts.push_back(L"Passing "+sphereNodeLabel(grid,lock)+L", no key");
+    for(int tip:plan.leftRare) parts.push_back(sphereNodeLabel(grid,tip)+L" is left for a "+sphereItemLabel(grid.nodes[tip].sphere));
+    for(int tip:plan.leftMissing) parts.push_back(sphereNodeLabel(grid,tip)+L" skipped, no "+sphereItemLabel(grid.nodes[tip].sphere));
+    return parts.empty()?std::wstring{}:join(parts,L". ")+L". ";
+}
+}
+unsigned sphereAdvanceChoices() {return choiceCount.load(std::memory_order_acquire);}
+// key: 0 F, 1 Ctrl+F preview, 2 Shift+F continuation (queued by the driver),
+// 10 to 13 the answer 1 to 4 to an open fork or key question.
+void sphereAdvanceKey(bool shift,unsigned key) {
+    if(nativeGameThread() && key!=1 && key!=2 && sphereDriveBusy()) {
+        sphereDriveCancel();output(L"Auto-advance stopping.",true,"sphere-advance");return;
+    }
+    if(queueSphereWork(SphereWork::Advance,shift,key)) return;
     GridSnapshot grid;
     if(!sphereSnapshot(grid)) {sphereEmit(L"Open the Sphere Grid for auto-advance.",true,"sphere-advance");return;}
-    auto text=sphereAdvancePreviewText(grid,sphereAdvanceStock(grid));
-    if(!control) text=L"Auto-advance stepping is still being built; this is the preview. "+text;
-    sphereEmit(text,true,"sphere-advance");
+    const auto stock=sphereAdvanceStock(grid);
+    if(key==1) {sphereEmit(sphereAdvancePreviewText(grid,stock),true,"sphere-advance");return;}
+    auto& s=session;
+    if(s.epoch!=generation() || s.character!=grid.character) {clearPrompt();s=Session{};s.epoch=generation();s.character=grid.character;}
+    const int at=grid.character>=0 && grid.character<7?grid.positions[grid.character]:-1;
+    if(key>=10) {
+        const unsigned n=key-10;
+        if(s.prompt==Session::Prompt::None || n>=s.options.size() || s.at!=at) {clearPrompt();sphereEmit(L"No auto-advance question is open. Press F.",true,"sphere-advance");return;}
+        if(s.prompt==Session::Prompt::Fork) {s.choices.forkAt=s.at;s.choices.chosen=s.options[n];}
+        else if(n==0) {
+            const int lock=s.options.front();const unsigned sphere=s.key;clearPrompt();
+            SphereDriveJob job;job.epoch=generation();job.character=grid.character;job.at=at;job.useNode=lock;job.sphere=sphere;job.run=s.run;
+            if(!sphereDriveStart(job)) {sphereEmit(L"Auto-advance is busy. Press F again.",true,"sphere-advance");return;}
+            sphereEmit(L"Using "+sphereItemLabel(sphere)+L" on "+sphereNodeLabel(grid,lock)+L".",true,"sphere-advance");
+            return;
+        }
+        else s.choices.declinedLocks.push_back(s.options.front());
+        shift=s.run;clearPrompt();
+    } else if(key==0) {s.run=shift;clearPrompt();}
+    else if(!s.run) return;
+    const auto plan=sphereAdvancePlan(grid,stock,s.choices);
+    const auto prefix=notices(grid,plan);
+    switch(plan.kind) {
+    case AdvanceKind::Fork: {
+        s.prompt=Session::Prompt::Fork;s.at=plan.at;s.options.clear();
+        for(const auto& b:plan.branches) if(s.options.size()<4) s.options.push_back(b.first);
+        choiceCount.store(static_cast<unsigned>(s.options.size()),std::memory_order_release);
+        sphereEmit(prefix+sphereAdvanceForkText(grid,plan)+L". Press 1 to "+std::to_wstring(s.options.size())+L" to choose a branch.",true,"sphere-advance");
+        return;
+    }
+    case AdvanceKind::AskKey:
+        s.prompt=Session::Prompt::Key;s.at=plan.at;s.options={plan.target};s.key=plan.sphere;choiceCount.store(2,std::memory_order_release);
+        sphereEmit(prefix+sphereNodeLabel(grid,plan.target)+L" is next to you. You have "+std::to_wstring(sphereStock(plan.sphere))+L" "+sphereItemLabel(plan.sphere)+
+            L". Press 1 to use one and open it, or 2 to leave it locked.",true,"sphere-advance");
+        return;
+    case AdvanceKind::StopRare:case AdvanceKind::StopMissing:
+        s.run=false;
+        if(plan.target!=plan.at) {
+            s.choices.walkPast.push_back(plan.target);
+            sphereEmit(prefix+planText(grid,plan)+L". Press F to walk past it without activating it.",true,"sphere-advance");
+        } else sphereEmit(prefix+planText(grid,plan)+L".",true,"sphere-advance");
+        return;
+    case AdvanceKind::ActivateHere:case AdvanceKind::ActivateTip:case AdvanceKind::Step:case AdvanceKind::Return: {
+        SphereDriveJob job;job.epoch=generation();job.character=grid.character;job.at=plan.at;job.run=s.run;
+        if(plan.kind==AdvanceKind::Return || plan.kind==AdvanceKind::Step) job.moveTo=plan.target;
+        if(plan.activate>=0) {job.useNode=plan.activate;job.sphere=plan.sphere;}
+        if(!sphereDriveStart(job)) {s.run=false;sphereEmit(L"Auto-advance is busy. Press F again.",true,"sphere-advance");return;}
+        sphereEmit(prefix+planText(grid,plan)+L".",true,"sphere-advance");
+        return;
+    }
+    default:
+        s.run=false;sphereEmit(prefix+planText(grid,plan)+L".",true,"sphere-advance");
+        return;
+    }
 }
 #endif
 }

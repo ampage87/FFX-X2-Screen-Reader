@@ -22,6 +22,7 @@ struct AdvanceBranch {
     AdvanceShape shape=AdvanceShape::DeadEnd;
     int rejoin=-1,lock=-1;        // where it rejoins explored nodes / the lock it ends at
     bool continuesPath=false;     // Standard: stays on the character path and goes deeper
+    bool keyAhead=false;          // ends at a lock whose key sphere is in stock
     bool rare=false;              // some node needs a sphere auto-advance never spends
     bool affordable=true;         // common spheres in stock cover every activation
     std::map<unsigned,unsigned> spheres;
@@ -72,5 +73,8 @@ SphereStock sphereAdvanceStock(const GridSnapshot&);
 
 std::wstring sphereAdvancePreviewText(const GridSnapshot&,const SphereStock&);
 std::wstring sphereAdvanceForkText(const GridSnapshot&,const AdvancePlan&);
-void sphereAdvanceKey(bool shift,unsigned control);
+// F / Shift+F / Ctrl+F and the 1 to 4 answers; see sphere_advance.cpp for key codes.
+void sphereAdvanceKey(bool shift,unsigned key);
+// Options of the open fork or key question (0: none). Game thread safe.
+unsigned sphereAdvanceChoices();
 }

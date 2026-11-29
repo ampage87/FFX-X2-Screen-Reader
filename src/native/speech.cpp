@@ -13,6 +13,13 @@
 #include "process_storage.hpp"
 
 namespace ffx {
+namespace {
+// Estimated end of the latest utterance: Prism does not report completion for
+// every backend, so pacing (Sphere Grid Shift+F) uses a conservative
+// characters-per-second estimate from when the text was handed over.
+std::atomic<unsigned long long> estimatedSpeechEnd{0};
+}
+bool speechProbablyFinished() noexcept {return !speechq::pending() && GetTickCount64()>=estimatedSpeechEnd.load(std::memory_order_acquire);}
 #ifdef FFX_SPEECH_WAKE_TEST
 void speechBeforeWaitForTest();
 void logBeforeWriteForTest(const char* message);
@@ -163,6 +170,10 @@ DWORD WINAPI speechThread(void*) {
         if(mode==0) {recordLog("dialogue suppressed seq=%u",h.sequence);continue;}
         const auto submitted=GetTickCount64();
         const bool success=backend.output(item.text,(h.flags&speechq::Interrupt)!=0,mode==1);
+        if(success && mode!=1) {
+            const auto start=(h.flags&speechq::Interrupt)?submitted:(std::max)(submitted,estimatedSpeechEnd.load(std::memory_order_relaxed));
+            estimatedSpeechEnd.store(start+250+55ull*item.text.size(),std::memory_order_release);
+        }
         recordLog("output seq=%u gen=%u owner=%lu accepted=%d mode=%d queue-ms=%llu prism-ms=%llu",
             h.sequence,h.generation,h.owner,success,mode,submitted-h.queuedAt,GetTickCount64()-submitted);
     }

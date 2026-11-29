@@ -110,7 +110,15 @@ int main() {
         auto p=sphereAdvancePlan(g,plenty());
         check(p.kind==AdvanceKind::StopLevels && p.target==2,"no Sphere Levels stops with the next node named");
     }
-    // 6. Whole-area runs with plenty of spheres: every area finishes cleanly.
+    // 6. Yuna's starting Esuna and Cure are activated but never walked: that
+    // spur holds nothing, so there is no fork and she heads down the main path.
+    {
+        auto g=standardGrid(1);g.nodes[336].activated|=2;g.nodes[335].activated|=2;
+        auto p=sphereAdvancePlan(g,plenty());
+        check(p.kind!=AdvanceKind::Fork,"an activated, unwalked spur is not offered as a fork branch");
+        check(p.target==342,"Yuna heads down to Empty node #342");
+    }
+    // 7. Whole-area runs with plenty of spheres: every area finishes cleanly.
     const char* names[]={"Tidus","Yuna","Auron","Kimahri","Wakka","Lulu","Rikku"};
     for(int c=0;c<7;++c) {
         const auto run=walk(standardGrid(c),plenty());

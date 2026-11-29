@@ -13,4 +13,6 @@ bool copySpeechBackendSnapshot(SpeechBackendSnapshot&); // Bounded read-only Nat
 std::vector<SpeechBackendChoice> speechBackendChoices();
 std::wstring speechBackendStatus();
 void selectSpeechBackend(int preference);
+// No queued speech and the latest utterance has probably finished (estimate).
+bool speechProbablyFinished() noexcept;
 }
