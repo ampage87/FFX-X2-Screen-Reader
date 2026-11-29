@@ -376,7 +376,8 @@ void sphereAdvanceKey(bool shift,unsigned key) {
     const int at=grid.character>=0 && grid.character<7?grid.positions[grid.character]:-1;
     if(key>=10) {
         const unsigned n=key-10;
-        if(s.prompt==Session::Prompt::None || n>=s.options.size() || s.at!=at) {clearPrompt();sphereEmit(L"No auto-advance question is open. Press F.",true,"sphere-advance");return;}
+        if(s.prompt==Session::Prompt::None || s.at!=at) {clearPrompt();sphereEmit(L"No auto-advance question is open. Press F.",true,"sphere-advance");return;}
+        if(n>=s.options.size()) {sphereEmit(L"Press 1 to "+std::to_wstring(s.options.size())+L".",true,"sphere-advance");return;}
         if(s.prompt==Session::Prompt::Fork) {s.choices.forkAt=s.at;s.choices.chosen=s.options[n];}
         else if(n==0) {
             const int lock=s.options.front();const unsigned sphere=s.key;clearPrompt();

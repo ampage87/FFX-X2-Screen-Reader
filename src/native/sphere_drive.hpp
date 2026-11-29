@@ -20,5 +20,7 @@ bool sphereDriveBusy();
 bool sphereDriving();
 // Stops the current step after its current press and ends any Shift+F run.
 void sphereDriveCancel();
+// Game thread: plain grid with no native menu, prompt or animation open.
+bool sphereGridIdle();
 void installSphereDrive();
 }

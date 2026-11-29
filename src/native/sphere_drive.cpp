@@ -195,6 +195,7 @@ bool sphereDriveStart(const SphereDriveJob& value) {
 }
 bool sphereDriveBusy() {return busy.load();}
 bool sphereDriving() {return driving.load();}
+bool sphereGridIdle() {const auto grid=engine();return grid && browseIdle(grid);}
 void sphereDriveCancel() {if(busy.load()) cancelling=true;}
 void installSphereDrive() {hook(0x657520,nullptr,tick);}
 }

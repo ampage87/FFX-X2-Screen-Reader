@@ -16,6 +16,7 @@ int previousNode = -1, previousCharacter = -1, inputDepth = 0;
 std::atomic<bool> visible{false};
 std::atomic<unsigned> visibleEpoch{0};
 bool keyContext() { return visible.load() && visibleEpoch.load()==generation() && !statusReviewAvailable(); }
+bool advancePrompt() { return keyContext() && sphereAdvanceChoices()>0 && sphereGridIdle(); }
 using Key = std::array<intptr_t, 32>;
 Key previousList{};
 bool opened() { return sphereGridOpen(); }
@@ -192,11 +193,12 @@ void installSphereGrid() {
     hotkeyWhen('O',sphereOrientationKey,keyContext);
     // F advances, Shift+F keeps advancing, Ctrl+F previews (sphere_advance.cpp).
     hotkeyWhen('F',[](bool shift) { sphereAdvanceKey(shift,(GetKeyState(VK_CONTROL)&0x8000)?1u:0u); },keyContext);
-    // 1 to 4 answer an auto-advance fork or key question, only while one is open.
-    hotkeyWhen('1',[](bool) { sphereAdvanceKey(false,10); },[] { return keyContext() && sphereAdvanceChoices()>0; });
-    hotkeyWhen('2',[](bool) { sphereAdvanceKey(false,11); },[] { return keyContext() && sphereAdvanceChoices()>1; });
-    hotkeyWhen('3',[](bool) { sphereAdvanceKey(false,12); },[] { return keyContext() && sphereAdvanceChoices()>2; });
-    hotkeyWhen('4',[](bool) { sphereAdvanceKey(false,13); },[] { return keyContext() && sphereAdvanceChoices()>3; });
+    // 1 to 4 answer an auto-advance fork or key question, only while one is open
+    // on the plain grid (not in the pause menu or a native prompt).
+    hotkeyWhen('1',[](bool) { sphereAdvanceKey(false,10); },advancePrompt);
+    hotkeyWhen('2',[](bool) { sphereAdvanceKey(false,11); },advancePrompt);
+    hotkeyWhen('3',[](bool) { sphereAdvanceKey(false,12); },advancePrompt);
+    hotkeyWhen('4',[](bool) { sphereAdvanceKey(false,13); },advancePrompt);
     installSphereDrive();
     hook(0x648910,activationBefore,activationAfter);
     hook(0x656160,movementBefore,movementAfter);
