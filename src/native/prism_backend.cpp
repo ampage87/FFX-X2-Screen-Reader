@@ -35,6 +35,7 @@ bool PrismSpeechBackend::open(const std::wstring& directory,int preference) {
     LOAD(backend_initialize);LOAD(backend_free);LOAD(backend_name);LOAD(backend_get_features);
     LOAD(backend_output);LOAD(backend_speak);LOAD(backend_braille);LOAD(backend_stop);
 #undef LOAD
+    backend_is_speaking=reinterpret_cast<decltype(backend_is_speaking)>(GetProcAddress(module,"prism_backend_is_speaking"));
     if(version()!=0x1203) { close();return false; }
     context=init(nullptr); // null config: no availability callback/polling thread
     if(!context) { close();return false; }
@@ -82,6 +83,11 @@ bool PrismSpeechBackend::output(const std::wstring& text,bool interrupt,bool bra
         success=(features&PRISM_BACKEND_SUPPORTS_SPEAK)?success && accepted:accepted;
     }
     return success;
+}
+int PrismSpeechBackend::speaking() {
+    if(!backend || !backend_is_speaking || !(features&PRISM_BACKEND_SUPPORTS_IS_SPEAKING)) return -1;
+    bool value=false;
+    return backend_is_speaking(backend,&value)==PRISM_OK?(value?1:0):-1;
 }
 bool PrismSpeechBackend::stop() { return backend && (features&PRISM_BACKEND_SUPPORTS_STOP) && backend_stop(backend)==PRISM_OK; }
 }

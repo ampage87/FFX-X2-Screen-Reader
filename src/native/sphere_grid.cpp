@@ -5,6 +5,8 @@
 #include "settings.hpp"
 #include "sphere_grid.hpp"
 #include "sphere_jump.hpp"
+#include "sphere_advance.hpp"
+#include "sphere_drive.hpp"
 #include "status_review.hpp"
 #include <atomic>
 
@@ -14,6 +16,7 @@ int previousNode = -1, previousCharacter = -1, inputDepth = 0;
 std::atomic<bool> visible{false};
 std::atomic<unsigned> visibleEpoch{0};
 bool keyContext() { return visible.load() && visibleEpoch.load()==generation() && !statusReviewAvailable(); }
+bool advancePrompt() { return keyContext() && sphereAdvanceChoices()>0 && sphereGridIdle(); }
 using Key = std::array<intptr_t, 32>;
 Key previousList{};
 bool opened() { return sphereGridOpen(); }
@@ -39,7 +42,8 @@ void openingAfter(Event& e) {
     if (!e.before[0] && opened()) { previousNode = previousCharacter = -1; announceCharacter(); announceNode(); }
 }
 void closing(Event&) { rememberContext(); if (!opened()) { previousNode = previousCharacter = -1; resetSelectionDetail(); resetSpherePlanner(); } }
-void nodeSelected(Event&) { rememberContext(); if (opened()) announceNode(); }
+// Auto-advance moves the cursor itself; the step's own speech covers it.
+void nodeSelected(Event&) { rememberContext(); if (opened() && !sphereDriving()) announceNode(); }
 void characterSelected(Event&) {
     if(statusReviewAvailable()) return;
     const auto engine = read<uintptr_t>(address(0x1f05834));
@@ -77,6 +81,7 @@ void selectionAfter(Event& e) {
     if(k==previousList) return;
     const bool opening=k[0]!=previousList[0] || k[1]!=previousList[1] || k[4]!=previousList[4];
     previousList=k;
+    if(sphereDriving()) return;
     const bool confirmation=k[4]>=0;
     TextPlan p;prepareTextPlan(p,confirmation && opening?"sphere-confirmation-prompt":"sphere-list",!(confirmation && opening));
     const auto name=k[1]==8?planRecordName(p,0x390a40,static_cast<unsigned>(k[3])):planEncoded(p,k[3]);
@@ -92,7 +97,7 @@ void selectionAfter(Event& e) {
     commitTextPlan(p);
 }
 void preparingMovement(Event& e) {
-    if(!opened() || e.args[0]>=7) return;
+    if(!opened() || e.args[0]>=7 || sphereDriving()) return;
     const auto engine=read<uintptr_t>(address(0x1f05834));
     if(!engine || read<uintptr_t>(engine+0x115b0)) return;
     const int count=read<int16_t>(engine+2),destination=static_cast<int16_t>(e.args[1]);
@@ -120,7 +125,8 @@ void movementAfter(Event& e) {
     const unsigned character=static_cast<unsigned>(e.before[1]);
     const int destination=read<int16_t>(engine+0x110cc+character*0x50,-1);
     if(destination<0 || destination>=read<int16_t>(engine+2) || destination==e.before[2]) return;
-    TextPlan p;prepareTextPlan(p,"sphere-movement");const auto node=planSphereNode(p,destination);if(!node.valid) return;p.gate=node.name;
+    // During auto-advance the step was just announced: queue the result after it.
+    TextPlan p;prepareTextPlan(p,"sphere-movement",!sphereDriving());const auto node=planSphereNode(p,destination);if(!node.valid) return;p.gate=node.name;
     auto line=planConcat(p,planPlayerName(p,character),planConcat(p,planLiteral(p,L" moved to "),node.name));
     line=planConcat(p,line,planConcat(p,planLiteral(p,L", node "),planInteger(p,destination+1)));
     using Saved=uintptr_t(__cdecl*)(unsigned);const auto saved=reinterpret_cast<Saved>(address(0x3853f0))(character);
@@ -186,6 +192,15 @@ void installSphereGrid() {
     hotkeyWhen(VK_F2,openSpherePathMenu,keyContext); hotkeyWhen(VK_F3,openSpherePlanner,keyContext);
     hotkeyWhen(VK_F4,[](bool) { sphereSectionKey(false); },keyContext); hotkeyWhen(VK_F5,[](bool) { sphereSectionKey(true); },keyContext);
     hotkeyWhen('O',sphereOrientationKey,keyContext);
+    // F advances, Shift+F keeps advancing, Ctrl+F previews (sphere_advance.cpp).
+    hotkeyWhen('F',[](bool shift) { sphereAdvanceKey(shift,(GetKeyState(VK_CONTROL)&0x8000)?1u:0u); },keyContext);
+    // 1 to 4 answer an auto-advance fork or key question, only while one is open
+    // on the plain grid (not in the pause menu or a native prompt).
+    hotkeyWhen('1',[](bool) { sphereAdvanceKey(false,10); },advancePrompt);
+    hotkeyWhen('2',[](bool) { sphereAdvanceKey(false,11); },advancePrompt);
+    hotkeyWhen('3',[](bool) { sphereAdvanceKey(false,12); },advancePrompt);
+    hotkeyWhen('4',[](bool) { sphereAdvanceKey(false,13); },advancePrompt);
+    installSphereDrive();
     hook(0x648910,activationBefore,activationAfter);
     hook(0x656160,movementBefore,movementAfter);
     hook(0x648c80,preparingMovement,nullptr);

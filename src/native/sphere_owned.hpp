@@ -2,7 +2,7 @@
 #include "sphere_grid.hpp"
 #include "speech_domains.hpp"
 namespace ffx {
-enum class SphereWork : unsigned {Abilities,Paths,Key,Section,Orientation,Reset,Clear};
+enum class SphereWork : unsigned {Abilities,Paths,Key,Section,Orientation,Reset,Clear,Advance};
 void startSphereWork();
 bool queueSphereWork(SphereWork,bool shift=false,unsigned key=0,bool cursor=false);
 void cancelSphereWork(bool clear=false); // Atomic retirement, safe on a foreign reset owner.

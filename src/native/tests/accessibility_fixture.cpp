@@ -189,12 +189,12 @@ int main() {
     const int previousPunctuationOption=setting(Setting::SpeakPunctuationNames);
     setSetting(Setting::SpeakPunctuationNames,0);
     selectRow(L"Speech options, submenu"); menuKeyForTest(VK_RETURN);
-    check(said.back()==L"Speech options. Speak punctuation names: Off, 1 of 2" &&
+    check(said.back()==L"Speech options. Speak punctuation names: Off, 1 of 3" &&
         settingInfo(Setting::SpeakPunctuationNames).initial==0,"Speech options exposes punctuation naming Off by default");
     menuKeyForTest(VK_RIGHT);
-    check(setting(Setting::SpeakPunctuationNames)==1 && said.back()==L"Speak punctuation names: On, 1 of 2","Speech options toggles punctuation naming On");
+    check(setting(Setting::SpeakPunctuationNames)==1 && said.back()==L"Speak punctuation names: On, 1 of 3","Speech options toggles punctuation naming On");
     menuKeyForTest(VK_LEFT);
-    check(setting(Setting::SpeakPunctuationNames)==0 && said.back()==L"Speak punctuation names: Off, 1 of 2","Speech options restores punctuation naming Off");
+    check(setting(Setting::SpeakPunctuationNames)==0 && said.back()==L"Speak punctuation names: Off, 1 of 3","Speech options restores punctuation naming Off");
     menuKeyForTest(VK_ESCAPE);
     setSetting(Setting::SpeakPunctuationNames,previousPunctuationOption);
     selectRow(L"Miscellaneous, submenu"); menuKeyForTest(VK_RIGHT);
