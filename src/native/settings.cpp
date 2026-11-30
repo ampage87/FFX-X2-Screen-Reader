@@ -45,7 +45,8 @@ constexpr SettingInfo options[] = {
     {L"Blitzball auto-win",L"Enable at team setup. Any confirmed live Action Commands option triggers a native win; setup, formation and forfeit choices do not. Native standings and prizes are preserved.",L"blitz_assist",0,0,1,1},
     // Append the persistent ID; menu order is independent, so old IDs/keys stay stable.
     {L"Automatically read extra info",L"Read the visible extra-information pane automatically. Independent of Autodetail. U repeats extra information; I repeats the selected description.",L"auto_extra_info",0,0,1,1},
-    {L"Unavailable cue",L"Say Unavailable when the game rejects an action in the Items, Abilities, or battle menus.",L"unavailable_cue",0,0,1,1}
+    {L"Unavailable cue",L"Say Unavailable when the game rejects an action in the Items, Abilities, or battle menus.",L"unavailable_cue",0,0,1,1},
+    {L"Screen reader speech rate",L"Used only when the speech backend cannot report when it finishes speaking: how long Sphere Grid Shift+F waits after each step. Slow, Normal or Fast.",L"speech_pace",1,0,2,1}
 };
 static_assert(_countof(options)==static_cast<unsigned>(Setting::Count));
 std::atomic<int> values[_countof(options)];
@@ -217,6 +218,7 @@ std::wstring settingValue(Setting id) {
         return names[setting(id)];
     }
     if(id==Setting::CombatDetail) return setting(id)?L"Detailed":L"Normal";
+    if(id==Setting::SpeechPace) { static const wchar_t* names[]={L"Slow",L"Normal",L"Fast"}; return names[setting(id)]; }
     if(id==Setting::PolishText) { static const wchar_t* names[]={L"Auto",L"Polish"}; return names[setting(id)]; }
     if(option.maximum==1) return setting(id)?L"On":L"Off";
     return std::to_wstring(setting(id))+(id==Setting::WallRange?L" steps":L" percent");

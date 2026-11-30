@@ -770,7 +770,8 @@ Mana, Speed or Ability Sphere, moves one node, or walks back from a finished
 branch. It never spends key, magic or other rare spheres on its own. Pressing any
 grid button, or F again, stops it and backs out of the menu it opened.
 **Shift + F** — keep advancing, pausing after each step until its speech has
-probably finished. It stops at a fork, a lock you hold the key for, a missing
+finished. If your speech backend cannot report that, the pause follows
+"Screen reader speech rate" (Slow, Normal, Fast) in the F8 Speech options. It stops at a fork, a lock you hold the key for, a missing
 sphere, no Sphere Levels or the end of the area.
 **1 to 4** — answer an open auto-advance question: choose a fork branch (branch 1
 is recommended), or at a lock press 1 to use your key sphere and 2 to leave it.

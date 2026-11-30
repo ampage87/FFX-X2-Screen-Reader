@@ -48,7 +48,7 @@ constexpr unsigned miscItems[]={option(Setting::AutoDetail),option(Setting::Auto
     option(Setting::MenuIndex),option(Setting::UnavailableCue),option(Setting::OverdriveAssist),option(Setting::OverdriveCues),option(Setting::LightningAutoDodge),option(Setting::JechtAssist),option(Setting::ShowMaximumHp),option(Setting::ShowMaximumMp),option(Setting::PolishText),option(Setting::ChocoboAssist),option(Setting::RemiemAssist),option(Setting::ButterflyAssist),option(Setting::BlitzAssist),SpeechBackendMenu,BindingsMenu,TrialMenu,GagazetMenu,SinMenu,Back};
 constexpr unsigned gagazetItems[]={option(Setting::GagazetAssist),option(Setting::GagazetCues),GagazetGuide,GagazetSelected,GagazetStatus,Back};
 constexpr unsigned sinItems[]={SinMenu,SinGuide,SinStatus,Back};
-constexpr unsigned speechItems[]={option(Setting::SpeakPunctuationNames),Back};
+constexpr unsigned speechItems[]={option(Setting::SpeakPunctuationNames),option(Setting::SpeechPace),Back};
 struct MenuDefinition { const wchar_t* title; const unsigned* items; unsigned count; };
 constexpr MenuDefinition menus[]={
     {L"Accessibility mod menu",mainItems,_countof(mainItems)},

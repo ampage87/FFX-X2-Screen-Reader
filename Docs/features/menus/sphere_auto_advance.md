@@ -8,9 +8,12 @@ https://claude.ai/artifact/2ggs48JEFvk7V8Trm1XNN5
 ## Controls
 
 - **F**: advance one node (activate, then move). F during a step stops it.
-- **Shift+F**: keep advancing, pausing after each step until its speech has
-  probably finished (speech.cpp estimate: queue empty and 55 ms per character
-  since hand-over, because Prism does not report completion on every backend).
+- **Shift+F**: keep advancing, pausing after each step until its speech ends.
+  speech.cpp polls Prism's backend_is_speaking after each utterance when the
+  backend advertises PRISM_BACKEND_SUPPORTS_IS_SPEAKING and actually reports
+  speaking; otherwise it estimates from the F8 Speech options setting "Screen
+  reader speech rate" (Slow 95, Normal 60, Fast 35 ms per character). The log
+  line "speech completion:" says which method is in use.
 - **1 to 4**: only while a fork or key question is open. Fork: the branch, in
   the spoken order (1 is recommended). Key: 1 uses the key sphere, 2 leaves the
   lock (remembered).

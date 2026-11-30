@@ -15,6 +15,7 @@ class PrismSpeechBackend {
     PRISM_FUNCTION(backend_name); PRISM_FUNCTION(backend_get_features);
     PRISM_FUNCTION(backend_output); PRISM_FUNCTION(backend_speak);
     PRISM_FUNCTION(backend_braille); PRISM_FUNCTION(backend_stop);
+    PRISM_FUNCTION(backend_is_speaking); // optional: completion is unknown without it
 #undef PRISM_FUNCTION
 public:
     ~PrismSpeechBackend();
@@ -22,6 +23,8 @@ public:
     bool choose(int preference);
     bool output(const std::wstring&,bool interrupt,bool brailleOnly=false);
     bool stop();
+    // 1 speaking, 0 finished, -1 this backend cannot tell.
+    int speaking();
     std::vector<SpeechBackendChoice> choices();
     std::wstring name() const { return currentName; }
     uint64_t capabilities() const { return features; }

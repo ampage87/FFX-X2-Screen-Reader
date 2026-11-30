@@ -18,8 +18,17 @@ namespace {
 // every backend, so pacing (Sphere Grid Shift+F) uses a conservative
 // characters-per-second estimate from when the text was handed over.
 std::atomic<unsigned long long> estimatedSpeechEnd{0};
+// When the backend reports completion, the speech worker polls it after each
+// utterance; tracked says the latest utterance's end is known exactly.
+std::atomic<bool> tracked{false},backendSpeaking{false};
+unsigned trackingLogs=0;
+unsigned long long perCharacter() {const int pace=setting(Setting::SpeechPace);return pace==0?95ull:pace==2?35ull:60ull;}
 }
-bool speechProbablyFinished() noexcept {return !speechq::pending() && GetTickCount64()>=estimatedSpeechEnd.load(std::memory_order_acquire);}
+bool speechProbablyFinished() noexcept {
+    if(speechq::pending()) return false;
+    if(tracked.load(std::memory_order_acquire)) return !backendSpeaking.load(std::memory_order_acquire);
+    return GetTickCount64()>=estimatedSpeechEnd.load(std::memory_order_acquire);
+}
 #ifdef FFX_SPEECH_WAKE_TEST
 void speechBeforeWaitForTest();
 void logBeforeWriteForTest(const char* message);
@@ -172,7 +181,27 @@ DWORD WINAPI speechThread(void*) {
         const bool success=backend.output(item.text,(h.flags&speechq::Interrupt)!=0,mode==1);
         if(success && mode!=1) {
             const auto start=(h.flags&speechq::Interrupt)?submitted:(std::max)(submitted,estimatedSpeechEnd.load(std::memory_order_relaxed));
-            estimatedSpeechEnd.store(start+250+55ull*item.text.size(),std::memory_order_release);
+            estimatedSpeechEnd.store(start+250+perCharacter()*item.text.size(),std::memory_order_release);
+            // Exact completion where the backend reports it. Stops polling as
+            // soon as more speech, a silence request or a backend change waits.
+            bool seen=false,known=backend.speaking()>=0;
+            if(known) {
+                backendSpeaking.store(true,std::memory_order_release);tracked.store(true,std::memory_order_release);
+                for(;;) {
+                    const int state=backend.speaking();
+                    if(state<0) {known=false;break;}
+                    if(state==1) seen=true;
+                    const auto elapsed=GetTickCount64()-submitted;
+                    if(state==0 && (seen || elapsed>800)) break;
+                    if(speechq::pending() || speechq::silenceRequest()!=stopped || requestedBackend.load(std::memory_order_acquire)>=0 || elapsed>120000) break;
+                    Sleep(30);
+                }
+                // Never reported speaking: treat the backend as unable to tell.
+                if(!seen) known=false;
+                backendSpeaking.store(false,std::memory_order_release);
+            }
+            tracked.store(known,std::memory_order_release);
+            if(trackingLogs<3) {++trackingLogs;recordLog("speech completion: %s",known?"reported by backend":"estimated from speech rate setting");}
         }
         recordLog("output seq=%u gen=%u owner=%lu accepted=%d mode=%d queue-ms=%llu prism-ms=%llu",
             h.sequence,h.generation,h.owner,success,mode,submitted-h.queuedAt,GetTickCount64()-submitted);
