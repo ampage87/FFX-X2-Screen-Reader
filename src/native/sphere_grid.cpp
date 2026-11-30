@@ -125,7 +125,8 @@ void movementAfter(Event& e) {
     const unsigned character=static_cast<unsigned>(e.before[1]);
     const int destination=read<int16_t>(engine+0x110cc+character*0x50,-1);
     if(destination<0 || destination>=read<int16_t>(engine+2) || destination==e.before[2]) return;
-    TextPlan p;prepareTextPlan(p,"sphere-movement");const auto node=planSphereNode(p,destination);if(!node.valid) return;p.gate=node.name;
+    // During auto-advance the step was just announced: queue the result after it.
+    TextPlan p;prepareTextPlan(p,"sphere-movement",!sphereDriving());const auto node=planSphereNode(p,destination);if(!node.valid) return;p.gate=node.name;
     auto line=planConcat(p,planPlayerName(p,character),planConcat(p,planLiteral(p,L" moved to "),node.name));
     line=planConcat(p,line,planConcat(p,planLiteral(p,L", node "),planInteger(p,destination+1)));
     using Saved=uintptr_t(__cdecl*)(unsigned);const auto saved=reinterpret_cast<Saved>(address(0x3853f0))(character);
