@@ -33,11 +33,12 @@ std::wstring render(TextRef root) {
         const auto& left=n.left?values[n.left-1]:empty;const auto& right=n.right?values[n.right-1]:empty;
         if(n.op==TextPlanOp::SettingValue) {
             const auto value=static_cast<int>(n.value);
-            if(n.offset>5 || value<0 || (n.offset<4 && value>(n.offset==1?2:1))) return {};
+            if(n.offset>6 || value<0 || (n.offset<4 && value>(n.offset==1?2:1)) || (n.offset==6 && value>2)) return {};
             if(n.offset==1) {static const wchar_t* names[]={L"Suppress",L"Braille only",L"Speak anyway"};out=names[value];}
             else if(n.offset==2) out=value?L"Detailed":L"Normal";
             else if(n.offset==3) out=value?L"Polish":L"Auto";
             else if(n.offset==0) out=value?L"On":L"Off";
+            else if(n.offset==6) {static const wchar_t* names[]={L"Slow",L"Normal",L"Fast"};out=names[value];}
             else out=std::to_wstring(value)+(n.offset==4?L" steps":L" percent");
             continue;
         }

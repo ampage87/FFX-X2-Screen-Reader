@@ -36,7 +36,7 @@ TextRef planInteger(TextPlan&,int64_t);
 TextRef planMenuListIndex(TextPlan&,TextRef label,unsigned selected,unsigned count,unsigned locale);
 TextRef planNativeButtonMask(TextPlan&,uint16_t);
 TextRef planPrimaryDodgeName(TextPlan&);
-TextRef planSettingValue(TextPlan&,int value,unsigned style); // 0=toggle,1=voiced,2=combat,3=Polish,4=steps,5=percent.
+TextRef planSettingValue(TextPlan&,int value,unsigned style); // 0=toggle,1=voiced,2=combat,3=Polish,4=steps,5=percent,6=speech pace.
 TextRef planBattleTarget(TextPlan&,TextRef name,int current,int maximum,unsigned kind);
 TextRef planVitals(TextPlan&,int64_t current,int64_t maximum,bool mp,bool showMaximumHp);
 TextRef planEquipmentFallback(TextPlan&,TextRef name,unsigned character,bool armor,unsigned id);

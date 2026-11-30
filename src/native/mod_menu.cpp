@@ -125,7 +125,7 @@ TextRef recipeRow(TextPlan& p) {
     if(item<SettingsCount) {
         const auto id=static_cast<Setting>(item);unsigned style=0;
         if(id==Setting::VoicedDialogue) style=1; else if(id==Setting::CombatDetail) style=2;
-        else if(id==Setting::PolishText) style=3; else if(id==Setting::WallRange) style=4;
+        else if(id==Setting::PolishText) style=3; else if(id==Setting::WallRange) style=4; else if(id==Setting::SpeechPace) style=6;
         else if(settingInfo(id).maximum>1) style=5;
         const auto value=setting(id);
         return planConcat(p,planConcat(p,planLiteral(p,settingInfo(id).name),planLiteral(p,L": ")),planSettingValue(p,value,style));
