@@ -632,6 +632,13 @@ one dodge press during the native window; the game handles its ordinary animatio
 counters and rewards. Physical presses still count, including a multiple-press
 failure. Menus, lost focus, battles and map changes cancel pending assistance.
 
+After each strike the mod says **Dodged** or **Hit by lightning** when either
+lightning setting is On. Auto walk keeps its destination through a strike: it
+pauses while the game plays the dodge or hit animation, then says, for example,
+**Dodged. Resuming auto walk to Treasure Chest** and carries on. It still stops
+for battles, menus and manual movement. If the game keeps control for more than
+10 seconds, it says **Auto walk stopped: the game is controlling the player**.
+
 ### FFX Blitzball
 
 In player and technique menus, **Ctrl+Left** reads the first review line,
