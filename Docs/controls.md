@@ -489,8 +489,14 @@ next leg using the new camera direction. Slow camera pans do not repeat guidance
 **Auto walk** in **F8 → Navigation** defaults **Off**. Turn it **On**, select a
 destination, then press **Backslash** to walk its current collision route.
 The field controller route command (right trigger) also starts walking. Movement input or Escape cancels immediately. Dialogue, scripted
-scenes, menus, battle, lost focus and a map change stop it; press Backslash
-again to start a new walk. A route can include up to one additional step into
+scenes, menus, lost focus and a map change stop it; press Backslash
+again to start a new walk. A random encounter pauses it instead: keys pressed
+during the battle and its results do not cancel it, and once the field gives
+control back it says, for example, **Resuming auto walk to Treasure Chest** and
+carries on. In the Thunder Plains it also waits out any lightning strike after
+the battle. Movement keys or the F8 menu before it resumes cancel it; if the
+game still holds the player 15 seconds after the results screen, it says **Auto walk
+stopped: the game is controlling the player**. A route can include up to one additional step into
 an interaction zone when the floor connects and the approach is clear.
 Auto walk releases movement at arrival and faces the target on the next native
 update. Pedestals use their existing push position. Confirm the interaction
