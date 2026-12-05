@@ -17,6 +17,7 @@
 #include "wall_cues.hpp"
 #include "log_capture.hpp"
 #include "lightning_hold.hpp"
+#include "battle_hold.hpp"
 #include <algorithm>
 #include <atomic>
 #include <cmath>
@@ -291,10 +292,18 @@ void updateOwnedNavAudio(const nav::Scene& observation,const Mesh& mesh,const st
             s.routeCollision.remaps==s.copiedCollision.remaps;
         Point previous=s.player;
         if(s.collision.events.count) for(size_t i=s.nextLeg;valid && i<s.legs.size();++i) {nav::checkComputation();valid=routeSegmentAllowed(s.collision,previous,s.legs[i]);previous=s.legs[i];}
+        // While the game owns the player (after a battle, during a scripted
+        // move) its copied position and gates are not settled. Keep the route
+        // and check it again once control returns.
+        if(!valid && (!observation.control || autoWalkHeldForBattle())) {
+            static uint64_t lastDeferLog=0;const auto t=GetTickCount64();
+            if(t-lastDeferLog>=1000) {lastDeferLog=t;recordLog("route check deferred: control=%d controlled=%d battle-hold=%d events=%d player=%.2f %.2f %.2f",observation.control?1:0,observation.controlled?1:0,autoWalkBattleHold.load(),s.collision.events.ready?1:0,s.player.x,s.player.y,s.player.z);}
+            pauseNavRouteAudio();return;
+        }
         if(!valid && !lightning) {
             auto route=navigationRouteOwned(s.collision,s.player,s.target,s.live);
             if(setting(Setting::AutoWalk)) extendInteractionApproach(s.collision,s.target,route);
-            if(route.empty()) {loseNavRoute(L"no connected route");return;}
+            if(route.empty()) {recordLog("route recheck failed: control=%d controlled=%d events=%d player=%.2f %.2f %.2f",observation.control?1:0,observation.controlled?1:0,s.collision.events.ready?1:0,s.player.x,s.player.y,s.player.z);loseNavRoute(L"no connected route");return;}
             setRoute(route,s.target);
         }
     }
