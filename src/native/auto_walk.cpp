@@ -69,6 +69,14 @@ bool arrivalReleased=false;
 constexpr uint64_t LightningPauseLimitMs=10000;
 uint64_t lightningPauseSince=0;
 int resumeOutcome=-2; // -2 no resume pending, -1 outcome unknown, 0 hit, 1 dodged
+// Random encounters: Common 005E disables player control just before the
+// battle starts. Hold the walk through the battle and its results, then
+// resume to the same target once the field returns control. Physical input
+// during the battle belongs to the battle and never cancels the walk.
+enum BattleHold : int {NoBattleHold=0,EncounterHold,BattleHeld,ReturnHold};
+std::atomic<int> battleHold{NoBattleHold};
+constexpr uint64_t EncounterWaitMs=1500,ReturnWaitMs=15000;
+uint64_t battleHoldSince=0,returnDeadline=0;
 int lightningOutcome() {return takeLightningOutcome(GetTickCount64());}
 const wchar_t* outcomeText(int outcome) {return outcome==1?L"Dodged":outcome==0?L"Hit by lightning":nullptr;}
 void speak(const std::wstring& text) {
@@ -76,6 +84,9 @@ void speak(const std::wstring& text) {
     announcement.headline=planLiteral(announcement,text.c_str());
     commitTextPlan(announcement);
 }
+bool battleHeld() {return battleHold.load(std::memory_order_acquire)!=NoBattleHold;}
+// Physical input that belongs to the battle or its results screen.
+bool battleOwnsInput() {const auto hold=battleHold.load(std::memory_order_acquire);return hold==EncounterHold || hold==BattleHeld;}
 bool lightningHold(uint64_t now) {return engaged && !cancel && epoch==generation() && lightningStrikeNear(epoch,now);}
 void pauseForLightning(uint64_t now) {
     if(!lightningPauseSince) {lightningPauseSince=now;recordLog("auto walk paused for lightning");}
@@ -86,7 +97,7 @@ void announceStop(const wchar_t* spokenReason) {
     commitTextPlan(announcement);
 }
 void stop(const char* reason,const wchar_t* spokenReason=nullptr,bool routeFailure=false) {
-    const bool was=engaged.exchange(false); mask=0; cancel=false; stamp=0;messageGuard={};arrivalReleased=false;lightningPauseSince=0;resumeOutcome=-2;
+    const bool was=engaged.exchange(false); mask=0; cancel=false; stamp=0;messageGuard={};arrivalReleased=false;lightningPauseSince=0;resumeOutcome=-2;battleHold=NoBattleHold;battleHoldSince=returnDeadline=0;
     if(was) {
         recordLog("auto walk stopped: %s",reason);
         if(spokenReason && epoch==generation() && (!routeFailure || claimNavRouteStopSpeech())) announceStop(spokenReason);
@@ -107,6 +118,7 @@ unsigned command() {
     return mask.load();
 }
 void textOpened(Event& e) {
+    if(engaged && battleHeld() && (scene || inBattle())) return;
     const auto slot=static_cast<unsigned>(e.args[0]);
     if(slot<8) {
         // Messages already copied the localized page on this same return.
@@ -122,7 +134,49 @@ void textOpened(Event& e) {
 // cancels immediately and leaves the native transition/message to announce.
 void controlDisabled(Event&) {
     if(lightningHold(nowMs())) {mask=0;pauseForLightning(nowMs());return;}
+    if(engaged && !cancel && epoch==generation()) {
+        if(battleHeld()) return;
+        // Wait briefly to see whether this is a random encounter.
+        mask=0;battleHold=EncounterHold;battleHoldSince=nowMs();
+        recordLog("auto walk held: player control disabled, waiting for a battle");return;
+    }
     stop("native player control disabled");
+}
+// Returns true while the walk is held for a battle (no steering this update).
+bool updateBattleHold(uint64_t now) {
+    const auto hold=battleHold.load(std::memory_order_acquire);
+    if(hold==NoBattleHold && !inBattle()) return false;
+    mask=0;previous=0;
+    if(inBattle()) {
+        if(hold!=BattleHeld) {battleHold=BattleHeld;recordLog("auto walk paused for battle");}
+        return true;
+    }
+    if(hold==EncounterHold) {
+        if(now-battleHoldSince>EncounterWaitMs) stop("native player control disabled");
+        return true;
+    }
+    if(hold==BattleHeld) {
+        battleHold=ReturnHold;returnDeadline=now+ReturnWaitMs;
+        recordLog("auto walk waiting for field control after battle");
+    }
+    // The results screen (scene) opens just after the battle flag clears and
+    // waits for the player; the timer starts once it closes. Back on the
+    // field the game holds control for a moment, and Thunder Plains
+    // lightning can strike meanwhile. Wait for both.
+    if(scene) {returnDeadline=now+ReturnWaitMs;return true;}
+    if(!setting(Setting::AutoWalk) || modMenuActive() || utilityConsoleActive()) {stop("context after battle");return true;}
+    if(lightningStrikeNear(epoch,now)) returnDeadline=std::max(returnDeadline,now+LightningPauseLimitMs);
+    const auto reason=unsafeReason();
+    if(reason && std::wcscmp(reason,L"focus lost")==0) returnDeadline=std::max(returnDeadline,now+ReturnWaitMs);
+    if(reason || lightningStrikeNear(epoch,now)) {
+        if(now>returnDeadline) stop("battle return timed out",L"the game is controlling the player");
+        return true;
+    }
+    battleHold=NoBattleHold;lightningPauseSince=0;
+    improved=now;octant=-1;unstickUntil=0;movingSince=now;best=-1;last=playerPosition();collisionPendingSince=0;
+    if(resumeOutcome==-2) resumeOutcome=-1;
+    recordLog("auto walk resumed after battle");
+    return false;
 }
 }
 void setNavigationInputAssist(NavigationKeyboardAssist keyAssist,NavigationControllerAssist padAssist) { keyboardAssist=keyAssist;controllerAssist=padAssist; }
@@ -161,13 +215,14 @@ void updateAutoWalk() {
     if(const auto outcome=lightningOutcome();outcome>=0) {
         recordLog("lightning outcome %s",outcome?"dodged":"hit");
         // While a walk waits on the strike, the resume line carries the outcome.
-        if(engaged && lightningPauseSince) resumeOutcome=outcome;
+        if(engaged && (lightningPauseSince || battleHeld())) resumeOutcome=outcome;
         else if(setting(Setting::LightningAutoDodge) || setting(Setting::LightningWarning) || engaged) speak(outcomeText(outcome));
     }
     if(!messageAllowsAssist()) {mask=0;return;}
     if(!engaged) return;
     const auto now=nowMs();
     if(cancel) {stop("player input");return;}
+    if(updateBattleHold(now)) return;
     if(const auto reason=unsafeReason()) {
         if(std::wcscmp(reason,ControlDisabled)==0) {
             if(lightningPauseSince || lightningHold(now)) {
@@ -277,6 +332,8 @@ void updateAutoWalk() {
 void autoWalkPlayerInput(unsigned vk) {
     pedestalPlayerInput(vk);
     if(pedestalConsentVk(vk)) return;
+    // Battle commands, and confirming the results, keep a held walk.
+    if(engaged && battleHeld() && (battleOwnsInput() || vk==VK_ESCAPE || vk==VK_RETURN)) return;
     if(vk=='W' || vk=='A' || vk=='S' || vk=='D' || vk==VK_UP || vk==VK_DOWN || vk==VK_LEFT || vk==VK_RIGHT || vk==VK_ESCAPE || vk==VK_RETURN) {
         manualRevision.fetch_add(1,std::memory_order_acq_rel);
         cancel=true; mask=0;
@@ -291,6 +348,13 @@ void autoWalkKeyboard(uint8_t* keys) {
     if(physical) manualRevision.fetch_add(1,std::memory_order_acq_rel);
     if(const auto assist=keyboardAssist.load()) assist(keys);
     if(!engaged) return;
+    if(battleOwnsInput()) return;
+    if(battleHeld()) {
+        // After the battle only movement cancels the pending resume.
+        for(unsigned scan: {0x11u,0x1eu,0x1fu,0x20u,0xc8u,0xd0u,0xcbu,0xcdu}) if(keys[scan]&0x80) {cancel=true;mask=0;return;}
+        for(unsigned scan:scans) if(keys[scan]&0x80) {cancel=true;mask=0;return;}
+        return;
+    }
     // Raw physical buffer is checked before adding configured movement bits. Held-state
     // edge tracking must retain this original buffer, never injected keys.
     for(unsigned scan: {0x11u,0x1eu,0x1fu,0x20u,0xc8u,0xd0u,0xcbu,0xcdu,0x1cu,0x01u})
@@ -311,6 +375,11 @@ void autoWalkController(pad::State& state) {
     if(physical) manualRevision.fetch_add(1,std::memory_order_acq_rel);
     if(const auto assist=controllerAssist.load()) assist(state);
     if(!engaged) return;
+    if(battleOwnsInput()) return;
+    if(battleHeld()) {
+        if(std::abs(int(state.lx))>=5000 || std::abs(int(state.ly))>=5000) {cancel=true;mask=0;}
+        return;
+    }
     const bool manual=std::abs(int(state.lx))>=5000 || std::abs(int(state.ly))>=5000 ||
         std::abs(int(state.rx))>=5000 || std::abs(int(state.ry))>=5000 ||
         (state.lt>=30 && !(consent&pad::bit(pad::LT))) || (state.rt>=30 && !(consent&pad::bit(pad::RT)));
@@ -332,7 +401,7 @@ namespace {
 void movementModeBefore(Event& e) {
     e.before[0]=e.args[0]==read<uintptr_t>(address(0xf00740)) && read<uint8_t>(e.args[0]+0x185)!=e.args[1];
 }
-void movementModeAfter(Event& e) { if(e.before[0]) { stop("movement mode changed",L"movement mode changed"); resetNavAudio(); } }
+void movementModeAfter(Event& e) { if(e.before[0] && engaged && battleHeld()) {recordLog("movement mode changed during battle hold");return;} if(e.before[0]) { stop("movement mode changed",L"movement mode changed"); resetNavAudio(); } }
 }
 void installAutoWalk() {
     hook(0x42b260,movementModeBefore,movementModeAfter);
