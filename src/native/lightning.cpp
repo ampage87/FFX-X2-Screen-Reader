@@ -1,5 +1,6 @@
 #include "input_device.hpp"
 #include "lightning.hpp"
+#include "lightning_hold.hpp"
 #include "events.hpp"
 #include "settings.hpp"
 #include "nav_audio.hpp"
@@ -108,10 +109,13 @@ void queryImpl(Event& event) {
     if(!copy(get(worker,script->bolts,0),&bolts,sizeof(bolts)) ||
        !copy(get(worker,script->count,0),&count,sizeof(count)) ||
        !copy(get(worker,script->elapsed,0),&elapsed,sizeof(elapsed))) return;
+    // Navigation and Auto walk hold their target through the strike animation.
+    noteLightningStrike(generation(),GetTickCount64());
     if(elapsed>=12) {cancelLightningWarning();return;}
     const bool same=strike.epoch==generation() && strike.worker==worker && strike.chunk==chunk &&
         strike.signal==signal && strike.bolts==bolts && strike.serial==binding.span.serial;
     if(!same) {navAudioCancelLightningWarning();strike={worker,chunk,signal,generation(),bolts};strike.serial=binding.span.serial;}
+    noteLightningWindow(!same,count,false);
     if(!allowed()) { cancelLightningWarning(); return; }
     if(strike.cancelled) return;
     // CALL4003 starts the native flash immediately before the first query.
@@ -130,7 +134,7 @@ void queryImpl(Event& event) {
     // Common0051 tests the raw pressed bit5. The original native script counts
     // one press, performs the dodge and owns every counter/animation/reward.
     if(binding.ready && elapsed==6 && setting(Setting::LightningAutoDodge) && !strike.injected && !count && !event.result && !event.overrideResult) {
-        strike.injected=true; event.result=1; event.overrideResult=true;
+        strike.injected=true; event.result=1; event.overrideResult=true; noteLightningWindow(false,count,true);
         recordLog("lightning auto-dodge script=%s bolts=%u elapsed=%u",script->name,bolts,elapsed);
     }
 }
@@ -145,6 +149,7 @@ void cancelLightningWarning() {
 }
 void resetLightning() {
     navAudioCancelLightningWarning(); strike={}; cache={}; cacheEpoch=nextCache=0;
+    clearLightningStrike();
     interpreter=0; interpreterEpoch=0;
 }
 void installLightning() {

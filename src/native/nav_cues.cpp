@@ -16,6 +16,7 @@
 #include "butterfly_navigation.hpp"
 #include "wall_cues.hpp"
 #include "log_capture.hpp"
+#include "lightning_hold.hpp"
 #include <algorithm>
 #include <atomic>
 #include <cmath>
@@ -268,15 +269,17 @@ void updateOwnedNavAudio(const nav::Scene& observation,const Mesh& mesh,const st
         // One complete field observation can miss a rebuilding entity. Block
         // synthetic input and let the next native observation confirm the loss.
         const bool hasEntity=s.target.worker>=0 || s.target.actor>=0;
+        // A Thunder Plains strike briefly drops or disables targets; keep the copied one.
+        const bool lightning=lightningStrikeNear(observation.epoch,observation.capturedAt) || lightningStrikeNear(observation.epoch,GetTickCount64());
         if(hasEntity && target==targets.end()) {
-            if(!observation.control || observation.message) {pauseNavRouteAudio();return;}
+            if(!observation.control || observation.message || lightning) {pauseNavRouteAudio();return;}
             navRouteObservationPending.store(true,std::memory_order_release);
             if(!s.missing) navRouteObservationRevision.fetch_add(1,std::memory_order_acq_rel);
             if(++s.missing>=MissingObservations) loseNavRoute(L"destination gone");
             else {publishLeg();pauseNavRouteAudio();nav::requestNavigationScene();}
             return;
         }
-        if(hasEntity) {s.missing=0;updateNavTarget(*target);if(!s.routeEpoch) {advance();return;}}
+        if(hasEntity) {s.missing=0;if(!lightning) updateNavTarget(*target);if(!s.routeEpoch) {advance();return;}}
         // A native ledge sequence may relocate the player or change crossing
         // ownership without moving the destination. Retire/replan the actual
         // remaining legs; never keep steering back across a returning ledge.
@@ -288,7 +291,7 @@ void updateOwnedNavAudio(const nav::Scene& observation,const Mesh& mesh,const st
             s.routeCollision.remaps==s.copiedCollision.remaps;
         Point previous=s.player;
         if(s.collision.events.count) for(size_t i=s.nextLeg;valid && i<s.legs.size();++i) {nav::checkComputation();valid=routeSegmentAllowed(s.collision,previous,s.legs[i]);previous=s.legs[i];}
-        if(!valid) {
+        if(!valid && !lightning) {
             auto route=navigationRouteOwned(s.collision,s.player,s.target,s.live);
             if(setting(Setting::AutoWalk)) extendInteractionApproach(s.collision,s.target,route);
             if(route.empty()) {loseNavRoute(L"no connected route");return;}

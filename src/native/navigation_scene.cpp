@@ -15,6 +15,7 @@
 #include "process_storage.hpp"
 #include "puzzle_guide_bindings.hpp"
 #include "navigation_order.hpp"
+#include "lightning_hold.hpp"
 #include <algorithm>
 #include <cstring>
 #include <cmath>
@@ -115,6 +116,8 @@ bool captureNavigationScene(Scene& s,unsigned revision,bool needGeometry) {
     using MessageMode=int(__cdecl*)();s.message=reinterpret_cast<MessageMode>(address(0x46c840))()!=0;s.window=scene.load(std::memory_order_acquire);
     s.battle=inBattle();
     s.allowed=!s.window && !s.battle && !airshipNavigationUiActive() && gameFocused() && !modMenuActive() && !utilityConsoleActive();s.control=(read<uint8_t>(s.controller)&2)!=0;
+    // A Thunder Plains strike briefly removes interaction targets. Treat it like a scripted freeze.
+    if(s.control && lightningStrikeNear(s.epoch,s.capturedAt)) s.control=false;
     s.playerIndex=static_cast<int>((player-actors)/0x880);s.actorCount=actorCount;s.count=count;
     s.swimming=read<uint8_t>(player+0x186)==2;s.dive=read<uint8_t>(address(swimming_rva::DiveEnabled))!=0;
     s.cameraValid=cameraBasis(s.forward,s.right);s.extraTalkRange=read<float>(s.controller+0x1f0);prepareCopiedControlSnapshot(s.controls);

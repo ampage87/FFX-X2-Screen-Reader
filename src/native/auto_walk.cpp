@@ -15,6 +15,7 @@
 #include "swimming_navigation.hpp"
 #include "game_bindings.hpp"
 #include "controller.hpp"
+#include "lightning_hold.hpp"
 #include <atomic>
 #include <cmath>
 #include <algorithm>
@@ -63,13 +64,29 @@ bool safe() {return !unsafeReason();}
 // Release movement at the validated endpoint. Face on the next native update
 // so the last movement poll cannot immediately overwrite the turn.
 bool arrivalReleased=false;
+// Thunder Plains: a strike disables player control for the dodge or hit
+// animation. Keep the route and resume once the game returns control.
+constexpr uint64_t LightningPauseLimitMs=10000;
+uint64_t lightningPauseSince=0;
+int resumeOutcome=-2; // -2 no resume pending, -1 outcome unknown, 0 hit, 1 dodged
+int lightningOutcome() {return takeLightningOutcome(GetTickCount64());}
+const wchar_t* outcomeText(int outcome) {return outcome==1?L"Dodged":outcome==0?L"Hit by lightning":nullptr;}
+void speak(const std::wstring& text) {
+    TextPlan announcement;prepareTextPlan(announcement,"auto-walk",false);
+    announcement.headline=planLiteral(announcement,text.c_str());
+    commitTextPlan(announcement);
+}
+bool lightningHold(uint64_t now) {return engaged && !cancel && epoch==generation() && lightningStrikeNear(epoch,now);}
+void pauseForLightning(uint64_t now) {
+    if(!lightningPauseSince) {lightningPauseSince=now;recordLog("auto walk paused for lightning");}
+}
 void announceStop(const wchar_t* spokenReason) {
     TextPlan announcement;prepareTextPlan(announcement,"auto-walk",false);
     announcement.headline=planConcat(announcement,planLiteral(announcement,L"Auto walk stopped: "),planLiteral(announcement,spokenReason));
     commitTextPlan(announcement);
 }
 void stop(const char* reason,const wchar_t* spokenReason=nullptr,bool routeFailure=false) {
-    const bool was=engaged.exchange(false); mask=0; cancel=false; stamp=0;messageGuard={};arrivalReleased=false;
+    const bool was=engaged.exchange(false); mask=0; cancel=false; stamp=0;messageGuard={};arrivalReleased=false;lightningPauseSince=0;resumeOutcome=-2;
     if(was) {
         recordLog("auto walk stopped: %s",reason);
         if(spokenReason && epoch==generation() && (!routeFailure || claimNavRouteStopSpeech())) announceStop(spokenReason);
@@ -103,7 +120,10 @@ void textOpened(Event& e) {
 }
 // Common 005E is also used by normal exits and authored events. Its owner
 // cancels immediately and leaves the native transition/message to announce.
-void controlDisabled(Event&) { stop("native player control disabled"); }
+void controlDisabled(Event&) {
+    if(lightningHold(nowMs())) {mask=0;pauseForLightning(nowMs());return;}
+    stop("native player control disabled");
+}
 }
 void setNavigationInputAssist(NavigationKeyboardAssist keyAssist,NavigationControllerAssist padAssist) { keyboardAssist=keyAssist;controllerAssist=padAssist; }
 void stopAutoWalk() {manualRevision.fetch_add(1,std::memory_order_acq_rel);if(nativeGameThread()) stop("cancelled");else {engaged=false;cancel=true;mask=0;stamp=0;}}
@@ -138,14 +158,34 @@ void startAutoWalk() {
 void updateAutoWalk() {
     // The map announcement owns transition speech, including stale dialogue guards.
     if(engaged && epoch!=generation()) {stop("map changed");return;}
+    if(const auto outcome=lightningOutcome();outcome>=0) {
+        recordLog("lightning outcome %s",outcome?"dodged":"hit");
+        // While a walk waits on the strike, the resume line carries the outcome.
+        if(engaged && lightningPauseSince) resumeOutcome=outcome;
+        else if(setting(Setting::LightningAutoDodge) || setting(Setting::LightningWarning) || engaged) speak(outcomeText(outcome));
+    }
     if(!messageAllowsAssist()) {mask=0;return;}
     if(!engaged) return;
     const auto now=nowMs();
     if(cancel) {stop("player input");return;}
     if(const auto reason=unsafeReason()) {
-        if(std::wcscmp(reason,ControlDisabled)==0) {stop("native player control disabled");return;}
+        if(std::wcscmp(reason,ControlDisabled)==0) {
+            if(lightningPauseSince || lightningHold(now)) {
+                pauseForLightning(now);mask=0;previous=0;
+                if(now-lightningPauseSince>LightningPauseLimitMs) stop("lightning pause timed out",L"the game is controlling the player");
+                return;
+            }
+            stop("native player control disabled");return;
+        }
         const bool explicitStop=scene || inBattle() || !setting(Setting::AutoWalk) || modMenuActive() || utilityConsoleActive();
         stop("context",explicitStop?nullptr:reason);return;
+    }
+    if(lightningPauseSince) {
+        // The dodge moves the player sideways. Steer afresh from here, but keep
+        // the stall limit: the paused time does not count as lost progress.
+        improved+=now-lightningPauseSince;lightningPauseSince=0;previous=0;octant=-1;unstickUntil=0;movingSince=now;last=playerPosition();
+        if(resumeOutcome==-2) resumeOutcome=-1;
+        recordLog("auto walk resumed after lightning");
     }
     if(previous && now-previous>600) {stop("field update interrupted",L"game paused");return;}
     previous=now;
@@ -167,6 +207,10 @@ void updateAutoWalk() {
     maskCollisionSerial=leg.collisionSerial;
     if(leg.target.inactive) { stop("destination inactive",L"destination inactive",true); return; }
     if(!leg.arrived && leg.epoch!=epoch) { stop("map changed"); return; }
+    if(resumeOutcome!=-2) {
+        const auto result=outcomeText(resumeOutcome);resumeOutcome=-2;
+        speak((result?std::wstring(result)+L". ":std::wstring())+L"Resuming auto walk to "+leg.target.name.data());
+    }
     const auto player=playerPosition();
     if(!std::isfinite(player.x) || !std::isfinite(player.y) || !std::isfinite(player.z)) { stop("unreadable player",L"player position unavailable"); return; }
     const double delta=distanceXZ(player,last);

@@ -1,5 +1,6 @@
 #include "navigation.hpp"
 #include "navigation_order.hpp"
+#include "lightning_hold.hpp"
 #include "airship_map.hpp"
 #include "navigation_scene.hpp"
 #include "navigation_targets.hpp"
@@ -312,7 +313,10 @@ void receiveScene(const speechq::Header& header,const nav::SceneObservation& cap
     nav::orderEntities(found,s.entities,key,s.selection.valid);
     const bool sameRows=found.size()==s.entities.size() && std::equal(found.begin(),found.end(),s.entities.begin(),
         [](const Entity& a,const Entity& b) {return key(a)==key(b);});
-    const bool checkingAllowed=nav::reachabilityRefreshAllowed(observation.allowed,observation.control,observation.message);
+    // A strike that began just after this capture still owns the field.
+    const bool lightning=lightningStrikeNear(observation.epoch,observation.capturedAt) || lightningStrikeNear(observation.epoch,GetTickCount64());
+    const bool control=observation.control && !lightning;
+    const bool checkingAllowed=nav::reachabilityRefreshAllowed(observation.allowed,control,observation.message);
     if(checkingAllowed) {
         s.list.observe(observation.epoch,sameRows);
         if(s.list.requestConfirmation()) nav::requestNavigationScene();
@@ -327,7 +331,8 @@ void receiveScene(const speechq::Header& header,const nav::SceneObservation& cap
     if(checkingAllowed) requestOwnedReachability(observation,s.entities);
     else retireOwnedReachability();
     auto rows=filtered();bool kept=false;for(unsigned i=0;i<rows.size();++i) if(s.selection.valid && key(*rows[i])==s.selection) {s.selected=i;kept=true;break;}
-    const bool lostSelection=s.selection.valid && !kept && nav::selectionLossSpoken(observation.allowed,observation.control);
+    const bool lostSelection=s.selection.valid && !kept && nav::selectionLossSpoken(observation.allowed,control);
+    if(s.selection.valid && !kept && lightning) recordLog("navigation selection kept during lightning strike");
     const bool absent=lostSelection && std::none_of(s.entities.begin(),s.entities.end(),[&](const Entity& e) {return key(e)==s.selection;});
     s.ready=true;
     const std::wstring pedestal=s.selected<rows.size() && rows[s.selected]->pushControl?instruction(*rows[s.selected]):std::wstring{};
