@@ -16,6 +16,7 @@
 #include "game_bindings.hpp"
 #include "controller.hpp"
 #include "lightning_hold.hpp"
+#include "battle_hold.hpp"
 #include <atomic>
 #include <cmath>
 #include <algorithm>
@@ -74,7 +75,7 @@ int resumeOutcome=-2; // -2 no resume pending, -1 outcome unknown, 0 hit, 1 dodg
 // resume to the same target once the field returns control. Physical input
 // during the battle belongs to the battle and never cancels the walk.
 enum BattleHold : int {NoBattleHold=0,EncounterHold,BattleHeld,ReturnHold};
-std::atomic<int> battleHold{NoBattleHold};
+std::atomic<int>& battleHold=autoWalkBattleHold;
 constexpr uint64_t EncounterWaitMs=1500,ReturnWaitMs=15000;
 uint64_t battleHoldSince=0,returnDeadline=0;
 int lightningOutcome() {return takeLightningOutcome(GetTickCount64());}
