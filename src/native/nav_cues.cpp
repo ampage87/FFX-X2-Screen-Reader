@@ -291,6 +291,10 @@ void updateOwnedNavAudio(const nav::Scene& observation,const Mesh& mesh,const st
             s.routeCollision.remaps==s.copiedCollision.remaps;
         Point previous=s.player;
         if(s.collision.events.count) for(size_t i=s.nextLeg;valid && i<s.legs.size();++i) {nav::checkComputation();valid=routeSegmentAllowed(s.collision,previous,s.legs[i]);previous=s.legs[i];}
+        // While the game owns the player (after a battle, during a scripted
+        // move) its copied position and gates are not settled. Keep the route
+        // and check it again once control returns.
+        if(!valid && !observation.control) {pauseNavRouteAudio();return;}
         if(!valid && !lightning) {
             auto route=navigationRouteOwned(s.collision,s.player,s.target,s.live);
             if(setting(Setting::AutoWalk)) extendInteractionApproach(s.collision,s.target,route);

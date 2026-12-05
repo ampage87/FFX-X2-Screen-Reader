@@ -119,6 +119,9 @@ unsigned command() {
 }
 void textOpened(Event& e) {
     if(engaged && battleHeld() && (scene || inBattle())) return;
+    // An event that took control (talking to an NPC, a cutscene) opened its
+    // message: the walk was never resumed, so stop as silently as before.
+    if(engaged && battleHold.load(std::memory_order_acquire)==EncounterHold) {stop("dialogue");return;}
     const auto slot=static_cast<unsigned>(e.args[0]);
     if(slot<8) {
         // Messages already copied the localized page on this same return.
