@@ -273,7 +273,7 @@ void updateOwnedNavAudio(const nav::Scene& observation,const Mesh& mesh,const st
         // A Thunder Plains strike briefly drops or disables targets; keep the copied one.
         const bool lightning=lightningStrikeNear(observation.epoch,observation.capturedAt) || lightningStrikeNear(observation.epoch,GetTickCount64());
         if(hasEntity && target==targets.end()) {
-            if(!observation.control || observation.message || lightning) {pauseNavRouteAudio();return;}
+            if(!observation.control || observation.message || lightning || autoWalkHeldForBattle()) {pauseNavRouteAudio();return;}
             navRouteObservationPending.store(true,std::memory_order_release);
             if(!s.missing) navRouteObservationRevision.fetch_add(1,std::memory_order_acq_rel);
             if(++s.missing>=MissingObservations) loseNavRoute(L"destination gone");
