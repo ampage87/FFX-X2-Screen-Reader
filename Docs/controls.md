@@ -491,7 +491,7 @@ destination, then press **Backslash** to walk its current collision route.
 The field controller route command (right trigger) also starts walking. Movement input or Escape cancels immediately. Dialogue, scripted
 scenes, menus, lost focus and a map change stop it; press Backslash
 again to start a new walk. A random encounter pauses it instead: keys pressed
-during the battle and its results do not cancel it, and once the field gives
+during the battle and on its results screen do not cancel it, and once the field gives
 control back it says, for example, **Resuming auto walk to Treasure Chest** and
 carries on. In the Thunder Plains it also waits out any lightning strike after
 the battle. Movement keys or the F8 menu before it resumes cancel it; if the

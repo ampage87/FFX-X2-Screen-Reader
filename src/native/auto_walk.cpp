@@ -122,7 +122,8 @@ void textOpened(Event& e) {
     if(engaged && battleHeld() && (scene || inBattle())) return;
     // An event that took control (talking to an NPC, a cutscene) opened its
     // message: the walk was never resumed, so stop as silently as before.
-    if(engaged && battleHold.load(std::memory_order_acquire)==EncounterHold) {stop("dialogue");return;}
+    // A story scene right after a battle stops a held walk silently too.
+    if(engaged && battleHeld()) {stop("dialogue");return;}
     const auto slot=static_cast<unsigned>(e.args[0]);
     if(slot<8) {
         // Messages already copied the localized page on this same return.
@@ -337,7 +338,7 @@ void autoWalkPlayerInput(unsigned vk) {
     pedestalPlayerInput(vk);
     if(pedestalConsentVk(vk)) return;
     // Battle commands, and confirming the results, keep a held walk.
-    if(engaged && battleHeld() && (battleOwnsInput() || vk==VK_ESCAPE || vk==VK_RETURN)) return;
+    if(engaged && battleHeld() && (battleOwnsInput() || scene || vk==VK_ESCAPE || vk==VK_RETURN)) return;
     if(vk=='W' || vk=='A' || vk=='S' || vk=='D' || vk==VK_UP || vk==VK_DOWN || vk==VK_LEFT || vk==VK_RIGHT || vk==VK_ESCAPE || vk==VK_RETURN) {
         manualRevision.fetch_add(1,std::memory_order_acq_rel);
         cancel=true; mask=0;
@@ -354,7 +355,9 @@ void autoWalkKeyboard(uint8_t* keys) {
     if(!engaged) return;
     if(battleOwnsInput()) return;
     if(battleHeld()) {
-        // After the battle only movement cancels the pending resume.
+        // Keys on the results screen belong to it. Back on the field, only
+        // movement cancels the pending resume.
+        if(scene) return;
         for(unsigned scan: {0x11u,0x1eu,0x1fu,0x20u,0xc8u,0xd0u,0xcbu,0xcdu}) if(keys[scan]&0x80) {cancel=true;mask=0;return;}
         for(unsigned scan:scans) if(keys[scan]&0x80) {cancel=true;mask=0;return;}
         return;
@@ -381,6 +384,7 @@ void autoWalkController(pad::State& state) {
     if(!engaged) return;
     if(battleOwnsInput()) return;
     if(battleHeld()) {
+        if(scene) return;
         if(std::abs(int(state.lx))>=5000 || std::abs(int(state.ly))>=5000) {cancel=true;mask=0;}
         return;
     }
