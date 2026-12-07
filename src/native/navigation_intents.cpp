@@ -1,6 +1,6 @@
 // Return worker-computed movement intentions to their native execution owner.
 // Four ticketed slots carry copied geometry/script/saved-state facts. Revalidate
-// epoch, focus, manual-input revision, route identity and 250ms data age before
+// epoch, focus, manual-input revision, route identity, player position and 2 s data age before
 // facing/arming/starting; a worker never dereferences the stored native tokens.
 // See Docs/features/navigation/index.md#movement.
 #include "navigation_intents.hpp"
@@ -21,6 +21,7 @@
 namespace ffx::nav {
 namespace {
 constexpr unsigned Slots=4,Writing=0x80000000u,Held=0x40000000u;
+constexpr ULONGLONG MaxObservationAgeMs=2000;
 struct Frame {
     NativeRouteTarget target;AtelSpan span;AtelIdentity script;PedestalPlan plan;SceneBindings bindings;RouteEvents events;
     AtelSavedFacts saved;std::array<uint8_t,0x68c0-0x1ec> currentSaved;
@@ -55,7 +56,12 @@ bool qualify(unsigned slot,unsigned token) {
     if(f.epoch!=generation()) return rejected("map generation",f.epoch,generation());
     if(f.revision!=revision.load(std::memory_order_acquire)) return rejected("navigation command revision",f.revision,revision.load(std::memory_order_acquire));
     if(f.manual!=autoWalkInputRevision()) return rejected("manual input revision",f.manual,autoWalkInputRevision());
-    if(f.capturedAt>now || now-f.capturedAt>250) return rejected("observation age ms",static_cast<unsigned>(now-f.capturedAt),250u);
+    // Route planning on a very large open field (the Calm Lands) takes the
+    // worker about 600 ms, so a 250 ms limit refused every auto walk there.
+    // Every fact that matters is checked again below; past the old 250 ms
+    // also require that the player is still where the route was planned from.
+    if(f.capturedAt>now || now-f.capturedAt>MaxObservationAgeMs) return rejected("observation age ms",static_cast<unsigned>(now-f.capturedAt),static_cast<unsigned>(MaxObservationAgeMs));
+    if(now-f.capturedAt>250 && (distanceXZ(playerPosition(),f.player)>1 || std::abs(playerPosition().y-f.player.y)>1)) return rejected("player moved since the observation");
     if(!nativeReaderResourcesReady()) return rejected("reader resources");
     if(scene) {lastRejection=IntentRejection::Message;return rejected("message or scene open",static_cast<unsigned>(scene.load()));}
     if(!gameFocused() || inBattle() || modMenuActive() || utilityConsoleActive()) {lastRejection=IntentRejection::Context;return rejected("focus, menu, console or battle");}
