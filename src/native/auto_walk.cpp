@@ -47,6 +47,10 @@ unsigned diveScan=0; int diveButton=-1;
 constexpr double DepthApproach=45,DepthTolerance=1.5;
 constexpr uint64_t DepthHoldMs=30000;
 uint64_t depthHoldSince=0;
+// Climbing out of the water or dropping in briefly takes player control
+// right after the movement mode changes. Not a battle: resume once it returns.
+uint64_t modeChangedAt=0;
+constexpr uint64_t ModeChangeControlMs=4000;
 bool swimmingDepthLeg(const NavLeg& leg) {
     if(leg.target.swimDepth || leg.target.butterfly || !zoneNeedsDepth(leg.target.zone) || !std::isfinite(leg.final.y)) return false;
     if(nativeInputUsesController()?diveButton<0:!diveScan) return false;
@@ -109,7 +113,7 @@ void announceStop(const wchar_t* spokenReason) {
     commitTextPlan(announcement);
 }
 void stop(const char* reason,const wchar_t* spokenReason=nullptr,bool routeFailure=false) {
-    const bool was=engaged.exchange(false); mask=0; cancel=false; stamp=0;messageGuard={};arrivalReleased=false;lightningPauseSince=0;resumeOutcome=-2;battleHold=NoBattleHold;battleHoldSince=returnDeadline=0;
+    const bool was=engaged.exchange(false); mask=0; cancel=false; stamp=0;messageGuard={};arrivalReleased=false;lightningPauseSince=0;resumeOutcome=-2;battleHold=NoBattleHold;battleHoldSince=returnDeadline=0;modeChangedAt=0;
     if(was) {
         recordLog("auto walk stopped: %s",reason);
         if(spokenReason && epoch==generation() && (!routeFailure || claimNavRouteStopSpeech())) announceStop(spokenReason);
@@ -168,7 +172,14 @@ bool updateBattleHold(uint64_t now) {
         return true;
     }
     if(hold==EncounterHold) {
-        if(now-battleHoldSince>EncounterWaitMs) stop("native player control disabled");
+        const bool modeChange=modeChangedAt && battleHoldSince>=modeChangedAt && battleHoldSince-modeChangedAt<=ModeChangeControlMs;
+        if(modeChange && now-battleHoldSince>=200 && !unsafeReason()) {
+            battleHold=NoBattleHold;modeChangedAt=0;
+            improved=now;octant=-1;unstickUntil=0;movingSince=now;best=-1;last=playerPosition();collisionPendingSince=0;
+            recordLog("auto walk resumed: control returned after movement mode change");
+            return false;
+        }
+        if(now-battleHoldSince>(modeChange?ModeChangeControlMs:EncounterWaitMs)) stop("native player control disabled");
         return true;
     }
     if(hold==BattleHeld) {
@@ -447,7 +458,7 @@ void movementModeAfter(Event& e) {
     // the route is planned again on the new walking or swimming floor.
     const unsigned from=static_cast<unsigned>(e.before[1]),to=static_cast<unsigned>(e.args[1]&0xff);
     if(engaged && !cancel && epoch==generation() && ((from==0 && to==2) || (from==2 && to==0))) {
-        recordLog("auto walk continues: movement mode %u to %u",from,to);
+        recordLog("auto walk continues: movement mode %u to %u",from,to);modeChangedAt=nowMs();
         navCollisionRevision.fetch_add(1,std::memory_order_acq_rel);refreshNavCollision();
         mask=0;octant=-1;unstickUntil=0;best=-1;improved=movingSince=nowMs();last=playerPosition();
         return;
