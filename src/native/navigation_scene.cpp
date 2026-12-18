@@ -205,10 +205,10 @@ InteractionZone sceneInteractionZone(const WorkerFact& w,unsigned channels,float
 Mesh decodeNavigationSceneMesh(const Scene& s) {
     if(nativeGameThread() || !s.geometryValid || s.geometry.geometry.count>s.triangles.size() || s.geometry.geometry.vertexCount>s.vertices.size()) return {};
     Mesh mesh;const auto& c=s.geometry;const auto& g=c.geometry;
-    if(!g.count) return decodeOwnedNavigationMesh({}, {},g.scale,c.collision,c.swimming,c.floor,c.player,c.waterBake,c.waterCrossings,c.events);
+    if(!g.count) return decodeOwnedNavigationMesh({}, {},g.scale,c.collision,c.swimming,c.floor,c.player,c.waterBake,c.waterCrossings,c.events,c.surface,c.clearance);
     std::vector<RawNavigationTriangle> triangles(s.triangles.begin(),s.triangles.begin()+g.count);
     std::vector<RawNavigationVertex> vertices(s.vertices.begin(),s.vertices.begin()+g.vertexCount);
-    return decodeOwnedNavigationMesh(triangles,vertices,g.scale,c.collision,c.swimming,c.floor,c.player,c.waterBake,c.waterCrossings,c.events);
+    return decodeOwnedNavigationMesh(triangles,vertices,g.scale,c.collision,c.swimming,c.floor,c.player,c.waterBake,c.waterCrossings,c.events,c.surface,c.clearance);
 }
 namespace {
 struct OwnedRow {bool valid=false;unsigned channels=0;};

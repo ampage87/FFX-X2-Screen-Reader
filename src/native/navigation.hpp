@@ -15,7 +15,10 @@ struct Triangle { int vertices[3]{}, neighbours[3]{}; unsigned collision = 0, co
     Point points[3]{}, center{}; bool valid = false; };
 struct Mesh { std::vector<Triangle> triangles; bool openPlane=false,fixedHeight=false; double planeY=0;
     int playerTriangle=-1; Point player; bool swimmingFloor=false; std::vector<std::array<double,3>> floorY;
-    const nav::CrossWaterBake* crossWater=nullptr;unsigned waterCrossings=0;std::vector<Triangle> terrain;RouteEvents events; };
+    const nav::CrossWaterBake* crossWater=nullptr;unsigned waterCrossings=0;std::vector<Triangle> terrain;RouteEvents events;
+    // Swimming depth band: the native water surface and the swimmer's floor
+    // clearance. otherSection marks floor outside the swimmer's own section.
+    bool surfaceKnown=false;double surfaceY=0,swimClearance=0;std::vector<uint8_t> otherSection; };
 bool swimmingPlane();
 struct InteractionShape { Point center,end; double angle=0,width=0,depth=0,range=0,height=-1,viewAngle=3.141592653589793;
     unsigned shape=0; int worker=-1; bool valid=false,crossing=false,talk=false; };
@@ -74,6 +77,16 @@ void announceMapArrival(Event&);
 void finishMapArrival();
 bool activeField();
 bool destinationUnreachable(const Mesh&,Point,const Entity&);
+// Stacked swimming sections: 1 the point lies in the swimmer's own section,
+// -1 it lies in another section of this map, 0 unknown.
+// Zones whose native test includes height: contact boxes, height-limited
+// shapes and 3D talk spheres (circles with negative height). Line exits and
+// flat regions accept any swimming depth.
+template<class Zone> bool zoneNeedsDepth(const Zone& zone) {
+    return zone.valid && !zone.crossing && (zone.contactRadius>0 || zone.height>0 || (zone.shape==1 && zone.height<0));
+}
+int swimmingSectionOf(const Mesh&,Point);
+bool targetInOtherSwimmingSection(const Mesh&,const Entity&);
 Mesh readMesh();
 Point playerPosition();
 uintptr_t playerActor();

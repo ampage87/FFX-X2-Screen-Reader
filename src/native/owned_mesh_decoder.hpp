@@ -28,7 +28,8 @@ inline Mesh decodeOwnedNavigationMesh(
     const std::vector<RawNavigationTriangle>& rawTriangles,
     const std::vector<RawNavigationVertex>& rawVertices, float scale,
     const nav::CollisionSnapshot& collision, bool swimming,
-    int playerTriangle, Point player,unsigned waterBake=0,unsigned waterCrossings=0,const RouteEvents& events={}) {
+    int playerTriangle, Point player,unsigned waterBake=0,unsigned waterCrossings=0,const RouteEvents& events={},
+    float surface=std::numeric_limits<float>::quiet_NaN(),float clearance=0) {
     Mesh mesh;mesh.events=events;
     // A missing/partial Sin floor must stay unresolved, including the generic
     // empty swimming-plane fallback below. Validate shape before early returns.
@@ -114,9 +115,15 @@ inline Mesh decodeOwnedNavigationMesh(
             }
         }
         mesh.fixedHeight = true; mesh.planeY = player.y;
+        if (std::isfinite(surface) && surface <= player.y + .5f) {
+            mesh.surfaceKnown = true; mesh.surfaceY = surface;
+            mesh.swimClearance = std::isfinite(clearance) ? std::max(0.f, clearance) : 0.;
+        }
+        mesh.otherSection.assign(mesh.triangles.size(), 0);
         for (std::size_t i = 0; i < mesh.triangles.size(); ++i) {
             nav::checkComputation();
             auto& triangle = mesh.triangles[i];
+            if (triangle.valid && !reached[i] && triangle.collision == 0) mesh.otherSection[i] = 1;
             triangle.valid = triangle.valid && reached[i];
             for (auto& point : triangle.points) point.y = player.y;
             triangle.center.y = player.y;

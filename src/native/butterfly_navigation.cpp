@@ -15,6 +15,7 @@ std::vector<Entity> hazards(const std::vector<Entity>& targets) {
 }
 std::vector<Point> navigationRoute(const Mesh& mesh,Point origin,const Entity& target) {
     if(target.swimDepth) return swimmingRoute(mesh,origin,target);
+    if(!target.butterfly && targetInOtherSwimmingSection(mesh,target)) return {};
     if(!target.butterfly) return target.zone.valid?interactionRoute(mesh,origin,target.zone,target.swimApproach):routePoints(mesh,origin,target.position);
     if(target.hazardous) return {};
     auto fresh=target;
@@ -24,6 +25,7 @@ std::vector<Point> navigationRoute(const Mesh& mesh,Point origin,const Entity& t
 }
 std::vector<Point> navigationRouteOwned(const Mesh& mesh,Point origin,const Entity& target,const std::vector<Entity>& liveTargets) {
     if(target.swimDepth) return swimmingRoute(mesh,origin,target);
+    if(!target.butterfly && targetInOtherSwimmingSection(mesh,target)) return {};
     if(!target.butterfly) return target.zone.valid?interactionRoute(mesh,origin,target.zone,target.swimApproach):routePoints(mesh,origin,target.position);
     if(target.inactive || target.hazardous) return {};
     return butterflyRoute(mesh,origin,target,hazards(liveTargets));
