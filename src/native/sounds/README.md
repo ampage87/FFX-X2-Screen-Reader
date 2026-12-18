@@ -12,3 +12,8 @@ At bootstrap, Sounds/beacon.wav, Sounds/arrival.wav and Sounds/pickup.wav beside
 the proxy can override the embedded assets. Accepted files are mono 16-bit PCM
 WAV, at most two seconds and 256 KiB; they are decoded/resampled to 48 kHz once.
 Missing/invalid files retain defaults. The callback never opens or decodes files.
+
+control_gained.wav and control_lost.wav (resources 205 and 206) are the user's
+Silent Hill 2 mod control sounds, byte for byte (stereo 16-bit PCM, 44.1 kHz,
+about 0.5 s). They are played with PlaySound from memory by control_cues.cpp,
+not through the SDL mixer.
