@@ -2,11 +2,14 @@
 #include "owned_mesh_decoder.hpp"
 #include "navigation_events.hpp"
 #include <limits>
+#include <algorithm>
 #include <cstring>
 namespace ffx::nav {
 struct GeometryFacts {unsigned epoch=0,revision=0,count=0,vertexCount=0;uintptr_t root=0,triangles=0,vertices=0;float scale=0;};
 // roomState is set only by the owned scene capture (trial script values); native captures leave 0.
-struct NativeGeometryContext {uintptr_t actor=0;GeometryFacts geometry;CollisionSnapshot collision;Point player;int floor=-1;unsigned waterBake=0,waterCrossings=0;bool swimming=false;RouteEvents events;unsigned roomState=0;};
+struct NativeGeometryContext {uintptr_t actor=0;GeometryFacts geometry;CollisionSnapshot collision;Point player;int floor=-1;unsigned waterBake=0,waterCrossings=0;bool swimming=false;RouteEvents events;unsigned roomState=0;
+    // Native water surface and floor clearance while swimming (NaN/0 otherwise).
+    float surface=std::numeric_limits<float>::quiet_NaN(),clearance=0;};
 inline bool validNativePoint(Point p){return std::isfinite(p.x)&&std::isfinite(p.y)&&std::isfinite(p.z);}
 inline bool nativeRegion(uintptr_t p,unsigned bytes){return p>=0x10000&&p!=0xcccccccc&&p!=0xcdcdcdcd&&p<=UINTPTR_MAX-bytes;}
 // Same original ChMap/controlled-actor facts used by reachability. The native
@@ -24,6 +27,13 @@ inline bool captureNativeGeometry(NativeGeometryContext& c,unsigned revision,boo
     const int vertices=count && c.geometry.root?read<int16_t>(c.geometry.root+0xa,-1):0;
     if(vertices<0||(count&&!vertices))return false;c.geometry.vertexCount=static_cast<unsigned>(vertices);
     c.player=playerPosition();c.floor=read<int16_t>(actor+0x824,-1);c.swimming=read<uint8_t>(actor+0x186)==2;
+    if(c.swimming) {
+        // Native 836640 surface; buoyancy returns the swimmer to it. Reject a
+        // value below the swimmer (Y grows downward) or far above it.
+        const auto surface=read<float>(address(0xf00990),std::numeric_limits<float>::quiet_NaN());
+        if(std::isfinite(surface) && std::isfinite(c.player.y) && surface<=c.player.y+.5f && c.player.y-surface<400) c.surface=surface;
+        const auto clearance=read<float>(actor+0x4fc,0.f);c.clearance=std::isfinite(clearance)?std::clamp(clearance,0.f,40.f):0.f;
+    }
     c.events=captureRouteEvents(controller);
     AtelIdentity identity;
     if(readyAtelIdentity(read<uintptr_t>(controller+0x48),identity) && identity.length==24363 && identity.checksum==0x131b7d53 &&

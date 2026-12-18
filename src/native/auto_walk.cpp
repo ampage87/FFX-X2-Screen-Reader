@@ -42,6 +42,21 @@ Point last;
 FieldControlsSnapshot messageGuard;
 std::array<unsigned,4> scans{0xc8,0xcb,0xd0,0xcd};
 unsigned diveScan=0; int diveButton=-1;
+// Depth control starts within this X/Z distance of the final point; Dive is
+// held while the swimmer is more than DepthTolerance above the planned depth.
+constexpr double DepthApproach=45,DepthTolerance=1.5;
+constexpr uint64_t DepthHoldMs=30000;
+uint64_t depthHoldSince=0;
+// Climbing out of the water or dropping in briefly takes player control
+// right after the movement mode changes. Not a battle: resume once it returns.
+uint64_t modeChangedAt=0;
+constexpr uint64_t ModeChangeControlMs=4000;
+bool swimmingDepthLeg(const NavLeg& leg) {
+    if(leg.target.swimDepth || leg.target.butterfly || !zoneNeedsDepth(leg.target.zone) || !std::isfinite(leg.final.y)) return false;
+    if(nativeInputUsesController()?diveButton<0:!diveScan) return false;
+    const auto actor=playerActor();
+    return actor && read<uint8_t>(actor+0x186)==2 && read<uint8_t>(address(swimming_rva::DiveEnabled));
+}
 std::array<unsigned,8> swimManualScans{};
 constexpr unsigned octMasks[]={1,9,8,12,4,6,2,3}; // forward, left, backward, right
 uint64_t nowMs() {
@@ -98,7 +113,7 @@ void announceStop(const wchar_t* spokenReason) {
     commitTextPlan(announcement);
 }
 void stop(const char* reason,const wchar_t* spokenReason=nullptr,bool routeFailure=false) {
-    const bool was=engaged.exchange(false); mask=0; cancel=false; stamp=0;messageGuard={};arrivalReleased=false;lightningPauseSince=0;resumeOutcome=-2;battleHold=NoBattleHold;battleHoldSince=returnDeadline=0;
+    const bool was=engaged.exchange(false); mask=0; cancel=false; stamp=0;messageGuard={};arrivalReleased=false;lightningPauseSince=0;resumeOutcome=-2;battleHold=NoBattleHold;battleHoldSince=returnDeadline=0;modeChangedAt=0;
     if(was) {
         recordLog("auto walk stopped: %s",reason);
         if(spokenReason && epoch==generation() && (!routeFailure || claimNavRouteStopSpeech())) announceStop(spokenReason);
@@ -157,7 +172,14 @@ bool updateBattleHold(uint64_t now) {
         return true;
     }
     if(hold==EncounterHold) {
-        if(now-battleHoldSince>EncounterWaitMs) stop("native player control disabled");
+        const bool modeChange=modeChangedAt && battleHoldSince>=modeChangedAt && battleHoldSince-modeChangedAt<=ModeChangeControlMs;
+        if(modeChange && now-battleHoldSince>=200 && !unsafeReason()) {
+            battleHold=NoBattleHold;modeChangedAt=0;
+            improved=now;octant=-1;unstickUntil=0;movingSince=now;best=-1;last=playerPosition();collisionPendingSince=0;
+            recordLog("auto walk resumed: control returned after movement mode change");
+            return false;
+        }
+        if(now-battleHoldSince>(modeChange?ModeChangeControlMs:EncounterWaitMs)) stop("native player control disabled");
         return true;
     }
     if(hold==BattleHeld) {
@@ -282,7 +304,14 @@ void updateAutoWalk() {
             stop("arrived");return;
         }
         mask=0;
-        if(!arrivalReleased) {arrivalReleased=true;return;}
+        if(!arrivalReleased) {arrivalReleased=true;depthHoldSince=0;return;}
+        if(swimmingDepthLeg(leg)) {
+            // Buoyancy would float the swimmer out of a chest's range. Keep the
+            // planned depth until the player confirms, moves, or the hold ends.
+            if(!depthHoldSince) {depthHoldSince=now;faceNavigationTarget(target);recordLog("auto walk holding depth %.2f at %.2f",leg.final.y,player.y);}
+            if(now-depthHoldSince<=DepthHoldMs) {mask=player.y<leg.final.y-DepthTolerance?16u:0u;stamp=now;maskObservationRevision=observationRevision;return;}
+            stop("depth hold ended");return;
+        }
         if(!faceNavigationTarget(target) && !target.pushControl) {stop("arrived outside the interaction zone",L"not in interaction range");return;}
         stop("arrived");return;
     }
@@ -296,12 +325,23 @@ void updateAutoWalk() {
         if(distanceXZ(player,leg.goal)<=.1) {mask=16;stamp=now;maskObservationRevision=observationRevision;return;}
 
     }
+    // Swimming to a zone that tests height (a chest, a talk sphere): the
+    // route's final point carries the depth. Hold Dive while above it near the
+    // end; releasing lets native buoyancy rise back toward the surface.
+    bool diveDown=false,holdDepth=false;
+    if(swimmingDepthLeg(leg)) {
+        if(distanceXZ(player,leg.final)<=DepthApproach) {
+            diveDown=player.y<leg.final.y-DepthTolerance;
+            holdDepth=distanceXZ(player,leg.final)<=.75 && distanceXZ(leg.goal,leg.final)<.01;
+        }
+    }
     if(!leg.target.swimDepth) {
-        if(delta>.1) { last=player; movingSince=now; }
-        const double distance=distanceXZ(player,leg.final);
+        if(delta>.1 || holdDepth) { last=player; movingSince=now; }
+        const double distance=distanceXZ(player,leg.final)+(diveDown?leg.final.y-player.y:0);
         if(best<0 || distance<best-1) { best=distance; improved=now; }
         else if(now-improved>=15000) { stop("no progress",L"no progress"); return; }
     }
+    if(holdDepth) {mask=diveDown?16u:0u;stamp=now;maskObservationRevision=observationRevision;return;}
     if(!leg.target.swimDepth && now-movingSince>1800 && now>=unstickUntil) {
         if(leg.target.butterfly) { stop("butterfly route stalled",L"butterfly route stalled"); return; }
         refreshNavCollision();
@@ -331,7 +371,7 @@ void updateAutoWalk() {
     }
     if(desired!=octant) { octant=desired; octantSince=now; }
     if(now<unstickUntil) desired=(desired+(unstickRight?2:6))&7;
-    mask=octMasks[desired] | (leg.target.swimDepth?16u:0u); stamp=now;
+    mask=octMasks[desired] | (leg.target.swimDepth || diveDown?16u:0u); stamp=now;
     maskObservationRevision=observationRevision;
 }
 void autoWalkPlayerInput(unsigned vk) {
@@ -408,8 +448,23 @@ void autoWalkController(pad::State& state) {
 namespace {
 void movementModeBefore(Event& e) {
     e.before[0]=e.args[0]==read<uintptr_t>(address(0xf00740)) && read<uint8_t>(e.args[0]+0x185)!=e.args[1];
+    e.before[1]=read<uint8_t>(e.args[0]+0x185);
 }
-void movementModeAfter(Event& e) { if(e.before[0] && engaged && battleHeld()) {recordLog("movement mode changed during battle hold");return;} if(e.before[0]) { stop("movement mode changed",L"movement mode changed"); resetNavAudio(); } }
+void movementModeAfter(Event& e) {
+    if(!e.before[0]) return;
+    if(engaged && battleHeld()) {recordLog("movement mode changed during battle hold");return;}
+    // Wading into deep water (walk 0 -> swim 2) or back out is part of an
+    // ordinary route in the same map. Keep walking: retire the copied legs so
+    // the route is planned again on the new walking or swimming floor.
+    const unsigned from=static_cast<unsigned>(e.before[1]),to=static_cast<unsigned>(e.args[1]&0xff);
+    if(engaged && !cancel && epoch==generation() && ((from==0 && to==2) || (from==2 && to==0))) {
+        recordLog("auto walk continues: movement mode %u to %u",from,to);modeChangedAt=nowMs();
+        navCollisionRevision.fetch_add(1,std::memory_order_acq_rel);refreshNavCollision();
+        mask=0;octant=-1;unstickUntil=0;best=-1;improved=movingSince=nowMs();last=playerPosition();
+        return;
+    }
+    stop("movement mode changed",L"movement mode changed"); resetNavAudio();
+}
 }
 void installAutoWalk() {
     hook(0x42b260,movementModeBefore,movementModeAfter);

@@ -165,6 +165,10 @@ void pathfind(const Pending& event,bool assist=false) {
         else {resetNavAudio();if(target.swimReady) text+=L". No connected underwater route is available";}
         emit(event,std::move(text),"navigation-path");if(setting(Setting::AutoWalk) && !points.empty()) intent(event,target,nav::Intent::Start);return;
     }
+    if(targetInOtherSwimmingSection(s.mesh,target)) {
+        resetNavAudio();emit(event,label(target)+L": in another water section, above or below this one. It does not connect to where you are swimming; enter it through a different entrance","navigation-path");
+        if(assist) intent(event,target,nav::Intent::AssistFailed);return;
+    }
     if(target.pushControl && !target.zone.valid) {if(!assist) emit(event,label(target)+L": pedestal collision data unavailable","navigation-path");else intent(event,target,nav::Intent::AssistFailed);return;}
     if(target.zone.valid && !target.zone.crossing && navigationTargetReached(target,player)) {
         if(assist) return;

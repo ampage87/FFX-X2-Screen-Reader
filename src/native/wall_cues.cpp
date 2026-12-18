@@ -59,7 +59,7 @@ void consume(const Snapshot& frame) {
         previous.collision.actorIsControlled==c.collision.actorIsControlled && previous.collision.remaps==c.collision.remaps;
     const bool componentSame=!c.swimming || (c.floor>=0 && static_cast<size_t>(c.floor)<state.mesh.triangles.size() && state.mesh.triangles[c.floor].valid);
     if(!state.haveMesh || !collisionSame || previous.swimming!=c.swimming || previous.waterBake!=c.waterBake || previous.waterCrossings!=c.waterCrossings || !nav::sameRouteEvents(previous.events,c.events) || !componentSame) {
-        state.mesh=decodeOwnedNavigationMesh(state.raw,state.vertices,c.geometry.scale,c.collision,c.swimming,c.floor,c.player,c.waterBake,c.waterCrossings,c.events);
+        state.mesh=decodeOwnedNavigationMesh(state.raw,state.vertices,c.geometry.scale,c.collision,c.swimming,c.floor,c.player,c.waterBake,c.waterCrossings,c.events,c.surface,c.clearance);
         state.haveMesh=true;
     } else if(c.swimming && state.mesh.planeY!=c.player.y) {
         state.mesh.planeY=c.player.y;

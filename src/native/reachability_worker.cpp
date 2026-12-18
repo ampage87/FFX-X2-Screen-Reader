@@ -37,7 +37,7 @@ bool sameContext(const Context& a,const Context& b) {
     // Gates, interaction anchors and the first portal depend on actual pose.
     const bool samePosition=a.player.x==b.player.x && a.player.y==b.player.y && a.player.z==b.player.z;
     return a.actor==b.actor && a.roomState==b.roomState && sameGeometry(a.geometry,b.geometry) && a.floor==b.floor && a.swimming==b.swimming && a.waterBake==b.waterBake && a.waterCrossings==b.waterCrossings && nav::sameRouteEvents(a.events,b.events) &&
-        samePosition &&
+        samePosition && (a.surface==b.surface || (std::isnan(a.surface) && std::isnan(b.surface))) &&
         a.collision.actorFlags==b.collision.actorFlags && a.collision.actorIsControlled==b.collision.actorIsControlled && a.collision.remaps==b.collision.remaps;
 }
 namespace {
@@ -96,7 +96,7 @@ void finish() {
     // are worker-owned. Geometry addresses are opaque comparison tokens only.
     if(!haveMesh || !sameContext(meshContext,job().context)) {
         ownedMesh()=decodeOwnedNavigationMesh(cachedRaw(),cachedPoints(),job().context.geometry.scale,job().context.collision,
-            job().context.swimming,job().context.floor,job().context.player,job().context.waterBake,job().context.waterCrossings,job().context.events);meshContext=job().context;haveMesh=true;
+            job().context.swimming,job().context.floor,job().context.player,job().context.waterBake,job().context.waterCrossings,job().context.events,job().context.surface,job().context.clearance);meshContext=job().context;haveMesh=true;
     }
     ResultBatch batch;batch.request=job().request;
     for(unsigned i=0;i<job().targets.size() && alive();++i) {

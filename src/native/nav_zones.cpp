@@ -248,7 +248,80 @@ std::vector<Point> avoidingRoute(const Mesh& mesh,Point player,Point goal,const 
     return zone.contactRadius>0?contactRoute(mesh,player,goal,zone):
         endTriangle>=0?routePoints(mesh,player,goal,endTriangle):routePoints(mesh,player,goal);
 }
+// Swimming depth. Native swim physics keeps the swimmer between the water
+// surface (where buoyancy returns it) and the original ChMap floor minus its
+// body clearance. Y grows downward. Planar routes keep X/Z; only the final
+// interaction endpoint carries the depth that the zone actually requires.
+bool swimDepthKnown(const Mesh& mesh) {
+    return mesh.fixedHeight && mesh.swimmingFloor && mesh.surfaceKnown && !mesh.openPlane &&
+        mesh.floorY.size()==mesh.triangles.size();
+}
+double swimFloorAt(const Mesh& mesh,size_t index,Point p) {
+    auto triangle=mesh.triangles[index];
+    for(unsigned j=0;j<3;++j) triangle.points[j].y=mesh.floorY[index][j];
+    return onFloor(triangle,p).y;
+}
+double triangleDistanceXZ(const Triangle& t,Point p) {
+    const auto a=t.points[0],b=t.points[1],c=t.points[2];
+    const double det=(b.z-c.z)*(a.x-c.x)+(c.x-b.x)*(a.z-c.z);
+    if(std::abs(det)>1e-8) {
+        const double u=((b.z-c.z)*(p.x-c.x)+(c.x-b.x)*(p.z-c.z))/det;
+        const double v=((c.z-a.z)*(p.x-c.x)+(a.x-c.x)*(p.z-c.z))/det;
+        if(u>=0 && v>=0 && u+v<=1) return 0;
+    }
+    double best=std::numeric_limits<double>::infinity();
+    for(unsigned i=0;i<3;++i) best=std::min(best,distanceXZ(onSegment(t.points[i],t.points[(i+1)%3],p),p));
+    return best;
+}
+template<class Zone> double zoneDesiredY(const Zone& zone,Point p) {
+    if(zone.contactRadius>0 && std::isfinite(zone.contactMinY) && std::isfinite(zone.contactMaxY) &&
+        zone.contactMinY>-1e29 && zone.contactMaxY<1e29) return (zone.contactMinY+zone.contactMaxY)/2;
+    return onShape(zone,p).y;
+}
+// Height-limited zones and native talk spheres (height<0 circles) need the
+// swimmer at a matching depth; line exits and flat regions do not.
+double swimEndpointY(const Mesh& mesh,size_t triangle,Point p,const InteractionZone& zone,double current,bool horizontal) {
+    if(horizontal || !swimDepthKnown(mesh) || !zoneNeedsDepth(zone)) return current;
+    const double bottom=swimFloorAt(mesh,triangle,p)-mesh.swimClearance;
+    if(!std::isfinite(bottom) || bottom<=mesh.surfaceY) return mesh.surfaceY;
+    return std::clamp(zoneDesiredY(zone,p),mesh.surfaceY,bottom);
+}
 
+}
+int swimmingSectionOf(const Mesh& mesh,Point p) {
+    if(!swimDepthKnown(mesh) || mesh.crossWater || mesh.otherSection.size()!=mesh.triangles.size() ||
+        !std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z)) return 0;
+    // Stacked sections share X/Z (Gagazet's Submerged Passage). A point belongs
+    // to the section whose floor lies just below it; the swimmer's own section
+    // also requires it not to sit far above the water surface.
+    constexpr double Near=12,Below=20,AboveSurface=40,AboveOther=60;
+    bool other=false;
+    for(size_t i=0;i<mesh.triangles.size();++i) {
+        nav::checkComputation();
+        const auto& t=mesh.triangles[i];
+        const bool own=t.valid;
+        if(!own && !mesh.otherSection[i]) continue;
+        if(triangleDistanceXZ(t,p)>Near) continue;
+        const double floor=swimFloorAt(mesh,i,p);
+        if(!std::isfinite(floor)) continue;
+        if(own) {if(p.y>=mesh.surfaceY-AboveSurface && p.y<=floor+Below) return 1;}
+        else if(p.y>=floor-AboveOther && p.y<=floor+Below) other=true;
+    }
+    return other?-1:0;
+}
+bool targetInOtherSwimmingSection(const Mesh& mesh,const Entity& target) {
+    if(target.swimDepth || target.butterfly || !swimDepthKnown(mesh) || mesh.crossWater) return false;
+    std::vector<Point> points;
+    if(target.zone.valid) {
+        points.push_back(target.zone.center);
+        if(target.zone.shape==2) {
+            points.push_back(target.zone.end);
+            points.push_back({(target.zone.center.x+target.zone.end.x)/2,(target.zone.center.y+target.zone.end.y)/2,(target.zone.center.z+target.zone.end.z)/2});
+        }
+    } else points.push_back(target.position);
+    bool other=false;
+    for(const auto& p:points) {const int section=swimmingSectionOf(mesh,p);if(section>0) return false;if(section<0) other=true;}
+    return other;
 }
 template<class Zone> static bool interactionEndpoint(const Zone& zone,Point p,bool horizontal) {
     if(zone.contactRadius>0) {
@@ -332,7 +405,7 @@ std::vector<Point> interactionRoute(const Mesh& mesh,Point player,const Interact
         const auto& triangle=mesh.triangles[at];
         auto local=anchors;{const auto extra=floorAnchors(zone,triangle);local.insert(local.end(),extra.begin(),extra.end());}
         for(const auto anchor:local) {
-            auto p=onFloor(triangle,anchor); if(mesh.fixedHeight) p.y=player.y;
+            auto p=onFloor(triangle,anchor); if(mesh.fixedHeight) p.y=swimEndpointY(mesh,static_cast<size_t>(at),p,zone,player.y,horizontal);
             if(zone.crossing && zone.shape==2?!lineEndpoint(zone,p,horizontal):!interactionEndpoint(zone,p,horizontal)) continue;
             const double candidate=value+(at==start?distanceXZ(player,p):distanceXZ(triangle.center,p));
             if(std::isfinite(candidate)) {
@@ -353,7 +426,9 @@ std::vector<Point> interactionRoute(const Mesh& mesh,Point player,const Interact
     // a disconnected overlapping polygon at precisely the same endpoint.
     for(const auto& goal:goals) {
         nav::checkComputation();
-        const auto route=avoidingRoute(mesh,player,goal.position,zone,goal.triangle);
+        auto route=avoidingRoute(mesh,player,goal.position,zone,goal.triangle);
+        // Planar swimming routes keep the start depth; the endpoint keeps its dive depth.
+        if(mesh.fixedHeight && !route.empty()) route.back().y=goal.position.y;
         if(!route.empty() && (zone.crossing && zone.shape==2?routeCrossesLine(zone,route,horizontal):interactionEndpoint(zone,route.back(),horizontal))) return route;
     }
     return {};
@@ -457,6 +532,8 @@ std::vector<Point> crossWaterRoute(const Mesh& mesh,Point player,const Interacti
 bool destinationUnreachable(const Mesh& mesh,Point player,const Entity& target) {
     if(!mesh.events.ready) return false; // Pending event ownership is not proof of a hidden target.
     if(target.swimDepth) return target.inactive;
+    // A target in another stacked swimming section cannot be reached by swimming from here.
+    if(targetInOtherSwimmingSection(mesh,target)) return true;
     const int start=findTriangle(mesh,player);
     if((mesh.triangles.empty() && !mesh.openPlane) || start<0) return false;
     const auto route=target.zone.valid?interactionRoute(mesh,player,target.zone,target.swimApproach):routePoints(mesh,player,target.position);
@@ -517,7 +594,7 @@ bool destinationUnreachable(const Mesh& mesh,Point player,const Entity& target) 
         const auto& triangle=mesh.triangles[i]; if(!triangle.valid) continue;
         auto local=anchors;{const auto extra=floorAnchors(target.zone,triangle);local.insert(local.end(),extra.begin(),extra.end());}
         for(const auto anchor:local) {
-            auto candidate=onFloor(triangle,anchor); if(mesh.fixedHeight) candidate.y=player.y;
+            auto candidate=onFloor(triangle,anchor); if(mesh.fixedHeight) candidate.y=swimEndpointY(mesh,i,candidate,target.zone,player.y,target.swimApproach);
             if(target.zone.crossing && target.zone.shape==2?!lineEndpoint(target.zone,candidate,mesh.fixedHeight && target.swimApproach):!interactionEndpoint(target.zone,candidate,mesh.fixedHeight && target.swimApproach)) continue;
             if(connected[i]) return false;
             if(isExit) {
