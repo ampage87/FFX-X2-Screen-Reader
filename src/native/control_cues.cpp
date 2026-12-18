@@ -7,7 +7,8 @@
 // Field control is the native fact auto walk already guards on: Common 005E
 // (871980) clears controller bit 2 and the controlled actor, Common 005D
 // (871A50) restores them. Battles, the battle results screen, menus and map
-// exits play nothing. After a battle or a map change the game keeps control for
+// exits play nothing; once the falling sound has played, the rising one
+// always follows. After a battle or a map change the game keeps control for
 // a moment; if that lasts long enough to be a scene, the rising sound still
 // marks the moment the player can move.
 #include "control_cues.hpp"
@@ -80,10 +81,12 @@ void updateControlCues() {
     // Battles and their results own their own transitions; a map change starts
     // over. Neither ever plays the falling sound.
     const bool excluded=inBattle() || scene!=0 || modMenuActive() || utilityConsoleActive();
-    if(epoch!=generation()) {epoch=generation();state=State::Arriving;arrivingSince=now;pending=false;}
+    // Once the falling sound has played, the rising one always follows when
+    // control returns, even across a map change or a battle.
+    if(epoch!=generation()) {epoch=generation();if(state!=State::Held) state=State::Arriving;arrivingSince=now;pending=false;}
     if(excluded) {
         if(!excludedBefore && inBattle()) recordLog("[CTRL] battle");
-        if(inBattle() && state!=State::Arriving) {state=State::Arriving;}
+        if(inBattle() && state==State::Free) state=State::Arriving;
         arrivingSince=now;pending=false;excludedBefore=true;return;
     }
     excludedBefore=false;
