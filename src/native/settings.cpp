@@ -46,7 +46,8 @@ constexpr SettingInfo options[] = {
     // Append the persistent ID; menu order is independent, so old IDs/keys stay stable.
     {L"Automatically read extra info",L"Read the visible extra-information pane automatically. Independent of Autodetail. U repeats extra information; I repeats the selected description.",L"auto_extra_info",0,0,1,1},
     {L"Unavailable cue",L"Say Unavailable when the game rejects an action in the Items, Abilities, or battle menus.",L"unavailable_cue",0,0,1,1},
-    {L"Screen reader speech rate",L"Used only when the speech backend cannot report when it finishes speaking: how long Sphere Grid Shift+F waits after each step. Slow, Normal or Fast.",L"speech_pace",1,0,2,1}
+    {L"Screen reader speech rate",L"Used only when the speech backend cannot report when it finishes speaking: how long Sphere Grid Shift+F waits after each step. Slow, Normal or Fast.",L"speech_pace",1,0,2,1},
+    {L"Control sounds",L"Play a rising sound when the game gives you control and you can move, and a falling sound when a cutscene, scripted moment or conversation takes control away. Battles, menus and walking through exits play nothing.",L"control_sounds",1,0,1,1}
 };
 static_assert(_countof(options)==static_cast<unsigned>(Setting::Count));
 std::atomic<int> values[_countof(options)];

@@ -14,6 +14,7 @@
 #include "overdrive.hpp"
 #include "wakka.hpp"
 #include "auto_walk.hpp"
+#include "control_cues.hpp"
 #include "pedestal.hpp"
 #include "lightning.hpp"
 #include "esc_details.hpp"
@@ -99,6 +100,7 @@ void inputEvent(Event&) {
     drainKeys();
     pumpUtilities();
     updateAutoWalk();
+    updateControlCues();
     updatePedestalInput();
     if (!utilityConsoleActive() && !modMenuActive()) pumpPuzzleSolver();
 }

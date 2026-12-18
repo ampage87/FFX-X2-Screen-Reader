@@ -1,4 +1,5 @@
 // Verified-profile bootstrap and shared epoch/reset integration; see Docs/features/index.md, Docs/features/runtime/index.md and Docs/dylan_reports_20261018.md.
+#include "control_cues.hpp"
 #include "events.hpp"
 #include "build_version.hpp"
 #include "utilities.hpp"
@@ -97,6 +98,7 @@ unsigned initializeReader(bool& initializedHooks) {
     // Initialize the device on the proxy bootstrap worker before hooks run.
     // Actor allocation/movement callbacks must never open an audio device.
     startNavAudio();
+    startControlCues();
     installGameContext();
     hook(0x46fed0, teardown, loadFinished);
     hook(0x5093b0, teardown, loadFinished);

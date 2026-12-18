@@ -84,7 +84,7 @@ arrow review and Autodetail. Menu prompts precede initial focus; unavailable
 characters say Unknown character. F7 toggles Autodetail.
 
 - **Navigation audio:** beacon, wall and arrival sounds, their volumes, wall
-  range, race pickup cues, Jecht Shot cues, Lightning warning and sound previews.
+  range, race pickup cues, Jecht Shot cues, Lightning warning, Control sounds and sound previews.
 - **Navigation:** Auto walk, Speak auto walk path, Hide unreachable destinations and Partial steps.
 - **Miscellaneous:** Autodetail, Automatically read extra info, voiced dialogue output, combat detail, Menu indexing, Overdrive assistance, Overdrive cues, Jecht Shot auto-success, Lightning auto dodge, Show maximum HP, Chocobo training auto-success, Remiem race auto-success, Butterfly hunt auto-success and Blitzball auto-win. Extra info and the four minigame assists default Off. Controller bindings and supported Cloister of Trials controls are submenus here.
 
@@ -644,6 +644,14 @@ pauses while the game plays the dodge or hit animation, then says, for example,
 **Dodged. Resuming auto walk to Treasure Chest** and carries on. It still stops
 for battles, menus and manual movement. If the game keeps control for more than
 10 seconds, it says **Auto walk stopped: the game is controlling the player**.
+
+**Control sounds** in **F8 > Navigation audio** defaults **On**. A rising sound
+plays when the game gives you control and you can move again; a falling sound
+plays when a cutscene, scripted moment or conversation takes control away. A
+change must last 0.4 s (lost) or 0.3 s (gained) before it sounds. Battles, the
+results screen, menus and walking through exits play nothing; after a battle or
+a map change that keeps control for a scene, the rising sound marks the moment
+you can move. The sounds are the same as the Silent Hill 2 mod's.
 
 ### FFX Blitzball
 
