@@ -231,20 +231,25 @@ int swimmingSectionOf(const Mesh& mesh,Point p) {
     // Stacked sections share X/Z (Gagazet's Submerged Passage). A point belongs
     // to the section whose floor lies just below it; the swimmer's own section
     // also requires it not to sit far above the water surface.
-    constexpr double Near=12,Below=20,AboveSurface=40,AboveOther=60;
-    bool other=false;
+    // A target off the floor (a trial opening in a wall) is judged by the
+    // nearest floor within Far instead.
+    constexpr double Near=12,Far=80,Below=20,AboveSurface=40,AboveOther=60;
+    bool other=false;double nearest=Far;int fallback=0;
     for(size_t i=0;i<mesh.triangles.size();++i) {
         nav::checkComputation();
         const auto& t=mesh.triangles[i];
         const bool own=t.valid;
         if(!own && !mesh.otherSection[i]) continue;
-        if(triangleDistanceXZ(t,p)>Near) continue;
-        const double floor=swimFloorAt(mesh,i,p);
+        const double distance=triangleDistanceXZ(t,p);
+        if(distance>Far) continue;
+        // Far away, the plane would extrapolate wildly: use the triangle's mean floor.
+        const double floor=distance>Near?(mesh.floorY[i][0]+mesh.floorY[i][1]+mesh.floorY[i][2])/3:swimFloorAt(mesh,i,p);
         if(!std::isfinite(floor)) continue;
-        if(own) {if(p.y>=mesh.surfaceY-AboveSurface && p.y<=floor+Below) return 1;}
-        else if(p.y>=floor-AboveOther && p.y<=floor+Below) other=true;
+        const bool fits=own?p.y>=mesh.surfaceY-AboveSurface && p.y<=floor+Below:p.y>=floor-AboveOther && p.y<=floor+Below;
+        if(distance>Near) {if(distance<nearest) {nearest=distance;fallback=fits?(own?1:-1):0;}continue;}
+        if(fits) {if(own) return 1;other=true;}
     }
-    return other?-1:0;
+    return other?-1:fallback;
 }
 bool targetInOtherSwimmingSection(const Mesh& mesh,const Entity& target) {
     if(target.swimDepth || target.butterfly || !swimDepthKnown(mesh) || mesh.crossWater) return false;
