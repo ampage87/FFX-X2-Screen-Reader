@@ -27,7 +27,7 @@ struct Frame {
     std::array<unsigned,4> movement{};unsigned confirmScan=0;int confirmButton=-1;
 };
 struct Verified { unsigned epoch=0;uintptr_t token=0; };
-struct Input { unsigned epoch=0,request=0,mask=0;uintptr_t token=0;uint64_t stamp=0;bool confirm=false,pulse=false;unsigned serial=0; };
+struct Input { unsigned epoch=0,request=0,mask=0;uintptr_t token=0;uint64_t stamp=0;bool confirm=false;unsigned burst=0,polls=0; };
 async::TryCaptureQueue<Identity,4> identities;
 async::AtomicSnapshot<Frame> frames;
 async::AtomicSnapshot<Verified> verified;
@@ -41,7 +41,8 @@ std::atomic<bool> startRequested{false};
 std::atomic<bool> awaitingRelease{false};
 HANDLE wake=nullptr;
 unsigned sentEpoch=0;uintptr_t sentToken=0; // native owner only
-unsigned consumedPulse=0; // native input owner only
+unsigned heldBurst=0,heldPolls=0; // native input owner only
+std::atomic<unsigned> finishedBurst{0};
 constexpr float targets[6][2]={{14.3147459f,-59.843399f},{72.0362701f,-36.3792343f},
     {30.5800018f,-74.6152496f},{35.0868149f,-57.518692f},{41.4966354f,-58.689209f},{14.2042418f,-42.8997765f}};
 // Measured on the native cursor: it moves one Step on its first tick, gains
@@ -55,35 +56,44 @@ double travel(unsigned ticks) {
     for(speed-=Gain;speed>Step-.01;speed-=Gain) sum+=speed;
     return sum;
 }
-// Hold one direction for a counted burst, let the cursor come to rest, then
-// measure again. Bursts are planned short of the target and shrink to single
-// steps, so late input only costs another burst. Worker-owned.
+// Hold one direction for a counted number of native input polls, let the
+// cursor come to rest, then measure again. The game moves only once a key has
+// been down on two consecutive polls, so n polls give n-1 ticks and a single
+// poll does nothing at normal speed. Bursts are planned short of the target
+// and shrink to single steps, so late input only costs another burst.
 struct Steering {
     int axis=0;                 // 0 side, 1 front
-    unsigned mask=0,release=0,settle=0,late=2,misses=0;
-    double from=0;bool measured=false,pulse=false;
+    unsigned mask=0,burst=0,polls=0,settle=0,late=2,shortest=2,misses=0;
+    double from=0;bool measured=false;
     // Distances are signed along camera right and camera forward.
-    void next(const Frame& f,const double (&distance)[2],Input& command) {
+    void next(const Frame& f,const double (&distance)[2],unsigned finished,Input& command) {
         constexpr double Close=.3;
         if(mask) {
-            if(static_cast<int>(f.serial-release)<0) {command.mask=mask;command.pulse=pulse;return;}
-            mask=0;settle=f.serial+8;return;
+            if(finished!=burst) {command.mask=mask;command.burst=burst;command.polls=polls;return;}
+            mask=0;settle=f.serial+5;return;
         }
         if(static_cast<int>(f.serial-settle)<0 || f.still<3) return;
         if(measured) {
             measured=false;
-            if(std::abs(from-distance[axis])<.05) ++misses;
-            else {misses=0;if(from*distance[axis]<0 && std::abs(distance[axis])>Close) late=std::min(late+1,12u);}
+            if(std::abs(from-distance[axis])<.05) {
+                // Too short to register, or blocked by the edge of the map.
+                if(++misses>1) shortest=std::min(std::max(shortest,polls)+1,10u);
+            } else {
+                misses=0;
+                if(from*distance[axis]<0 && std::abs(distance[axis])>Close) {
+                    if(polls<=shortest) shortest=std::max(shortest-1,1u);else late=std::min(late+1,12u);
+                }
+            }
         }
         if(std::abs(distance[0])<Close && std::abs(distance[1])<Close) {command.confirm=true;return;}
-        // Finished, or blocked by the edge of the map: work on the other axis.
-        if(std::abs(distance[axis])<Close || misses>=4) {axis=1-axis;misses=0;if(std::abs(distance[axis])<Close) return;}
+        if(std::abs(distance[axis])<Close || misses>=8) {axis=1-axis;misses=0;if(std::abs(distance[axis])<Close) return;}
         const double left=std::abs(distance[axis]);
         unsigned ticks=0;while(ticks<120 && travel(ticks+1+late)<=left) ++ticks;
-        pulse=!ticks && misses<2; // a single poll; held longer if the game missed it
+        polls=std::max(ticks+1,shortest);
         mask=axis?(distance[1]>0?1u:4u):(distance[0]>0?8u:2u);
-        release=f.serial+std::max(ticks,1u);from=distance[axis];measured=true;
-        command.mask=mask;command.pulse=pulse;
+        static unsigned bursts=0;if(!++bursts) ++bursts;
+        burst=bursts;from=distance[axis];measured=true;
+        command.mask=mask;command.burst=burst;command.polls=polls;
     }
 };
 bool current(Frame& frame,bool allowMenu=true) {
@@ -157,9 +167,9 @@ void process() {
     }
     static unsigned previousRequest=0;static double best=0;static uint64_t improved=0;
     static Steering steering;static unsigned steeredSerial=0;
-    static bool confirming=false;static unsigned attempts=0,confirmSerial=0;
+    static bool confirming=false;static unsigned attempts=0,confirmSerial=0,loggedBurst=0;
     const auto serial=request.load();const int target=destination.load();
-    Input command;command.request=serial;command.epoch=f.epoch;command.token=f.token;command.stamp=f.stamp;command.serial=f.serial;
+    Input command;command.request=serial;command.epoch=f.epoch;command.token=f.token;command.stamp=f.stamp;
     if(target<0 || target>=6 || !have || !setting(Setting::HiddenAirshipDestinations)) {if(target>=0) cancel();input.publish(command);return;}
     if(serial!=previousRequest) {
         previousRequest=serial;best=1e9;improved=GetTickCount64();steering={};steeredSerial=f.serial-1;confirming=false;attempts=0;
@@ -181,7 +191,11 @@ void process() {
     const double forwardX=f.forwardX/length,forwardZ=f.forwardZ/length;
     const double remaining[]={dx*forwardZ-dz*forwardX,dx*forwardX+dz*forwardZ};
     if(!confirming) {
-        steering.next(f,remaining,command);
+        steering.next(f,remaining,finishedBurst.load(),command);
+        if(command.burst && command.burst!=loggedBurst) {
+            loggedBurst=command.burst;
+            recordLog("airship cursor x=%.3f z=%.3f right=%.3f forward=%.3f mask=%u polls=%u shortest=%u late=%u misses=%u",f.x,f.z,remaining[0],remaining[1],command.mask,command.polls,steering.shortest,steering.late,steering.misses);
+        }
         if(command.confirm) {
             confirming=true;confirmSerial=f.serial;
             outputAt(L"Cursor reached "+std::wstring(hiddenAirshipNames[target])+L", confirming",true,"mod-airship-search",f.epoch);
@@ -197,17 +211,17 @@ void process() {
                 input.publish(command);return;
             }
         }
-        command.confirm=f.serial-confirmSerial<3;
+        command.confirm=f.serial-confirmSerial<4;
     }
     if(serial==request.load()) input.publish(command);
 }
 DWORD WINAPI worker(void*) {for(;;) {WaitForSingleObject(wake,20);process();}}
-// A pulse is one native poll, so the cursor moves by a single Step.
+// Count a burst in native polls; captures and the worker run on other clocks.
 bool claimMovement(const Input& command) {
-    if(!command.mask) return false;
-    if(!command.pulse) return true;
-    if(consumedPulse==command.serial) return false;
-    consumedPulse=command.serial;return true;
+    if(!command.mask || finishedBurst.load()==command.burst) return false;
+    if(heldBurst!=command.burst) {heldBurst=command.burst;heldPolls=0;}
+    if(heldPolls>=command.polls) {finishedBurst=command.burst;return false;}
+    ++heldPolls;return true;
 }
 void airshipKeyboard(uint8_t* keys) {
     if(destination.load()<0) return;
