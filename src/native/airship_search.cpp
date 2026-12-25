@@ -21,11 +21,13 @@ struct Identity { unsigned epoch=0;uintptr_t token=0;std::array<uint8_t,CodeLeng
 struct Frame {
     unsigned epoch=0;uintptr_t token=0;uint64_t stamp=0;
     float x=0,y=0,z=0,forwardX=0,forwardZ=0;
+    unsigned serial=0,still=0; // capture number; consecutive captures at rest
+    unsigned found=0;          // destinations already on the native list
     bool search=false,controlled=false,focused=false;
     std::array<unsigned,4> movement{};unsigned confirmScan=0;int confirmButton=-1;
 };
 struct Verified { unsigned epoch=0;uintptr_t token=0; };
-struct Input { unsigned epoch=0,request=0,mask=0;uintptr_t token=0;uint64_t stamp=0;bool confirm=false; };
+struct Input { unsigned epoch=0,request=0,mask=0;uintptr_t token=0;uint64_t stamp=0;bool confirm=false,pulse=false;unsigned serial=0; };
 async::TryCaptureQueue<Identity,4> identities;
 async::AtomicSnapshot<Frame> frames;
 async::AtomicSnapshot<Verified> verified;
@@ -34,11 +36,56 @@ std::atomic<unsigned> request{1};
 async::TryCaptureQueue<unsigned,32> readRequests;
 std::atomic<int> destination{-1};
 std::atomic<bool> startRequested{false};
+// The key or button that chose the destination is still physically down when
+// the search begins. Input is judged only after everything has been released.
+std::atomic<bool> awaitingRelease{false};
 HANDLE wake=nullptr;
 unsigned sentEpoch=0;uintptr_t sentToken=0; // native owner only
-unsigned consumedConfirm=0; // native input owner only
+unsigned consumedPulse=0; // native input owner only
 constexpr float targets[6][2]={{14.3147459f,-59.843399f},{72.0362701f,-36.3792343f},
     {30.5800018f,-74.6152496f},{35.0868149f,-57.518692f},{41.4966354f,-58.689209f},{14.2042418f,-42.8997765f}};
+// Measured on the native cursor: it moves one Step on its first tick, gains
+// Gain per held tick up to Top, and after release coasts while losing Gain per
+// tick. From Top it travels another 6.4 units, wider than any destination, so
+// a search that releases only on arrival circles its target.
+constexpr double Step=.4755,Gain=.2378,Top=1.902;
+double travel(unsigned ticks) {
+    double sum=0,speed=0;
+    for(unsigned i=0;i<ticks;++i) sum+=speed=std::min(i?speed+Gain:Step,Top);
+    for(speed-=Gain;speed>Step-.01;speed-=Gain) sum+=speed;
+    return sum;
+}
+// Hold one direction for a counted burst, let the cursor come to rest, then
+// measure again. Bursts are planned short of the target and shrink to single
+// steps, so late input only costs another burst. Worker-owned.
+struct Steering {
+    int axis=0;                 // 0 side, 1 front
+    unsigned mask=0,release=0,settle=0,late=2,misses=0;
+    double from=0;bool measured=false,pulse=false;
+    // Distances are signed along camera right and camera forward.
+    void next(const Frame& f,const double (&distance)[2],Input& command) {
+        constexpr double Close=.3;
+        if(mask) {
+            if(static_cast<int>(f.serial-release)<0) {command.mask=mask;command.pulse=pulse;return;}
+            mask=0;settle=f.serial+8;return;
+        }
+        if(static_cast<int>(f.serial-settle)<0 || f.still<3) return;
+        if(measured) {
+            measured=false;
+            if(std::abs(from-distance[axis])<.05) ++misses;
+            else {misses=0;if(from*distance[axis]<0 && std::abs(distance[axis])>Close) late=std::min(late+1,12u);}
+        }
+        if(std::abs(distance[0])<Close && std::abs(distance[1])<Close) {command.confirm=true;return;}
+        // Finished, or blocked by the edge of the map: work on the other axis.
+        if(std::abs(distance[axis])<Close || misses>=4) {axis=1-axis;misses=0;if(std::abs(distance[axis])<Close) return;}
+        const double left=std::abs(distance[axis]);
+        unsigned ticks=0;while(ticks<120 && travel(ticks+1+late)<=left) ++ticks;
+        pulse=!ticks && misses<2; // a single poll; held longer if the game missed it
+        mask=axis?(distance[1]>0?1u:4u):(distance[0]>0?8u:2u);
+        release=f.serial+std::max(ticks,1u);from=distance[axis];measured=true;
+        command.mask=mask;command.pulse=pulse;
+    }
+};
 bool current(Frame& frame,bool allowMenu=true) {
     Verified id;
     if(!frames.tryRead(frame) || !verified.tryRead(id) || id.epoch!=generation() || id.epoch!=frame.epoch ||
@@ -50,6 +97,10 @@ bool current(Frame& frame,bool allowMenu=true) {
     return !scene && !inBattle() && global==0x150f8 && airshipFreeSearchActive();
 }
 void cancel() { destination=-1;request.fetch_add(1); }
+void cancelByPlayer() { cancel();output(L"Airship search stopped",true,"mod-airship-search"); }
+// hiku2100 W34-W39 test and set these save bits when a region is located.
+// Order follows hiddenAirshipNames.
+constexpr struct {unsigned offset,bit;} foundFlags[6]={{0xc81,0x01},{0xc81,0x04},{0xc81,0x80},{0xc82,0x01},{0xc82,0x02},{0xc82,0x04}};
 void captured(Event& e) {
     // Common00A3 already produced these values on the native script owner.
     if(e.args[0]!=2 || e.parentRva!=0x456cc0 || !nativeGameThread()) return;
@@ -68,6 +119,14 @@ void captured(Event& e) {
     }
     Frame frame;frame.epoch=e.epoch;frame.token=chunk;frame.stamp=GetTickCount64();
     frame.x=read<float>(e.args[1]);frame.y=read<float>(e.args[2]);frame.z=read<float>(e.args[3]);
+    static Frame previous; // native script owner only
+    frame.serial=previous.serial+1;
+    if(previous.epoch==frame.epoch && previous.token==frame.token) {
+        frame.still=std::hypot(frame.x-previous.x,frame.z-previous.z)<.01?previous.still+1:0;
+    }
+    previous=frame;
+    const auto save=address(0xd2ca90);
+    for(unsigned i=0;i<6;++i) if(read<uint8_t>(save+foundFlags[i].offset)&foundFlags[i].bit) frame.found|=1u<<i;
     frame.search=read<int>(global+0x150)==1;
     frame.controlled=(read<uint8_t>(fieldController)&2)!=0 && read<uintptr_t>(address(0xf00740))!=0;
     frame.focused=gameFocused();
@@ -97,56 +156,98 @@ void process() {
         outputAt(text,true,"mod-airship-coordinates",f.epoch);
     }
     static unsigned previousRequest=0;static double best=0;static uint64_t improved=0;
+    static Steering steering;static unsigned steeredSerial=0;
+    static bool confirming=false;static unsigned attempts=0,confirmSerial=0;
     const auto serial=request.load();const int target=destination.load();
-    Input command;command.request=serial;command.epoch=f.epoch;command.token=f.token;command.stamp=f.stamp;
+    Input command;command.request=serial;command.epoch=f.epoch;command.token=f.token;command.stamp=f.stamp;command.serial=f.serial;
     if(target<0 || target>=6 || !have || !setting(Setting::HiddenAirshipDestinations)) {if(target>=0) cancel();input.publish(command);return;}
     if(serial!=previousRequest) {
-        previousRequest=serial;best=1e9;improved=GetTickCount64();
-        outputAt(L"Moving search cursor to "+std::wstring(hiddenAirshipNames[target])+L". Movement or Cancel stops the search.",true,"mod-airship-search",f.epoch);
+        previousRequest=serial;best=1e9;improved=GetTickCount64();steering={};steeredSerial=f.serial-1;confirming=false;attempts=0;
+        if(f.found&(1u<<target)) {
+            cancel();outputAt(std::wstring(hiddenAirshipNames[target])+L" is already on your airship destination list",true,"mod-airship-search",f.epoch);
+            input.publish(command);return;
+        }
+        outputAt(L"Moving search cursor to "+std::wstring(hiddenAirshipNames[target])+L". Wait for it to arrive. It confirms by itself. Movement or Cancel stops the search.",true,"mod-airship-search",f.epoch);
     }
+    if(f.serial==steeredSerial) return; // one decision for each native capture
+    steeredSerial=f.serial;
+    // The game speaks its own Located message.
+    if(f.found&(1u<<target)) {cancel();input.publish(command);return;}
     const double dx=targets[target][0]-f.x,dz=targets[target][1]-f.z,distance=std::hypot(dx,dz);
     if(distance<best-.05) {best=distance;improved=GetTickCount64();}
-    if(GetTickCount64()-improved>15000) {cancel();outputAt(L"Airship search stopped: no cursor progress",true,"mod-airship-search",f.epoch);input.publish(command);return;}
-    if(distance<.45) command.confirm=true;
-    else {
-        const double length=std::hypot(f.forwardX,f.forwardZ);
-        if(!std::isfinite(length) || length<.001) {cancel();input.publish(command);return;}
-        const double front=(dx*f.forwardX+dz*f.forwardZ)/length,side=(dx*f.forwardZ-dz*f.forwardX)/length;
-        const int octant=(static_cast<int>(std::round(std::atan2(side,front)*4/3.141592653589793))+8)&7;
-        constexpr unsigned octants[]={1,9,8,12,4,6,2,3};command.mask=octants[octant];
+    if(!confirming && GetTickCount64()-improved>15000) {cancel();outputAt(L"Airship search stopped: the cursor could not reach the destination",true,"mod-airship-search",f.epoch);input.publish(command);return;}
+    const double length=std::hypot(f.forwardX,f.forwardZ);
+    if(!std::isfinite(length) || length<.001) {cancel();input.publish(command);return;}
+    const double forwardX=f.forwardX/length,forwardZ=f.forwardZ/length;
+    const double remaining[]={dx*forwardZ-dz*forwardX,dx*forwardX+dz*forwardZ};
+    if(!confirming) {
+        steering.next(f,remaining,command);
+        if(command.confirm) {
+            confirming=true;confirmSerial=f.serial;
+            outputAt(L"Cursor reached "+std::wstring(hiddenAirshipNames[target])+L", confirming",true,"mod-airship-search",f.epoch);
+        }
+    }
+    if(confirming) {
+        // The game can miss a press, or spend it closing an open message.
+        // Repeat until the destination is really on the native list.
+        if(f.serial-confirmSerial>=45) {
+            confirmSerial=f.serial;
+            if(++attempts>=6) {
+                cancel();outputAt(L"The cursor is on "+std::wstring(hiddenAirshipNames[target])+L", but the game did not add it. Press Confirm to try again.",true,"mod-airship-search",f.epoch);
+                input.publish(command);return;
+            }
+        }
+        command.confirm=f.serial-confirmSerial<3;
     }
     if(serial==request.load()) input.publish(command);
 }
 DWORD WINAPI worker(void*) {for(;;) {WaitForSingleObject(wake,20);process();}}
+// A pulse is one native poll, so the cursor moves by a single Step.
+bool claimMovement(const Input& command) {
+    if(!command.mask) return false;
+    if(!command.pulse) return true;
+    if(consumedPulse==command.serial) return false;
+    consumedPulse=command.serial;return true;
+}
 void airshipKeyboard(uint8_t* keys) {
     if(destination.load()<0) return;
     Frame frame;Input command;
     if(!setting(Setting::HiddenAirshipDestinations) || nativeInputUsesController() || !current(frame,false) ||
         !input.tryRead(command) || command.request!=request.load() || command.epoch!=generation() || command.token!=frame.token || GetTickCount64()-command.stamp>250) return;
-    for(auto scan:frame.movement) if(scan && scan<256 && (keys[scan]&0x80)) {cancel();return;}
-    if((keys[0x01]|keys[0x1c])&0x80 || (frame.confirmScan<256 && (keys[frame.confirmScan]&0x80))) {cancel();return;}
-    if(command.confirm && consumedConfirm!=command.request) {
+    auto down=[&](unsigned scan) {return scan && scan<256 && (keys[scan]&0x80);};
+    const bool moving=std::any_of(frame.movement.begin(),frame.movement.end(),down);
+    const bool confirming=down(0x1c) || down(frame.confirmScan);
+    if(awaitingRelease.load()) {if(moving || confirming || down(0x01) || down(0x39)) return;awaitingRelease=false;}
+    if(moving || down(0x01)) {cancelByPlayer();return;}
+    // An early Confirm would only select empty map. Keep it from the game; the
+    // search presses Confirm itself on arrival.
+    keys[0x1c]=0;if(frame.confirmScan && frame.confirmScan<256) keys[frame.confirmScan]=0;
+    if(command.confirm) {
         if(!frame.confirmScan || frame.confirmScan>=256) {cancel();return;}
-        keys[frame.confirmScan]|=0x80;consumedConfirm=command.request;destination=-1;
-    } else for(unsigned i=0;i<4;++i) if(command.mask&(1u<<i)) {if(frame.movement[i]>0 && frame.movement[i]<256) keys[frame.movement[i]]|=0x80;else cancel();}
+        keys[frame.confirmScan]|=0x80;
+    } else if(claimMovement(command)) for(unsigned i=0;i<4;++i) if(command.mask&(1u<<i)) {if(frame.movement[i]>0 && frame.movement[i]<256) keys[frame.movement[i]]|=0x80;else cancel();}
 }
 void airshipController(pad::State& state) {
     if(destination.load()<0) return;
     Frame frame;Input command;
     if(!setting(Setting::HiddenAirshipDestinations) || !nativeInputUsesController() || !current(frame,false) ||
         !input.tryRead(command) || command.request!=request.load() || command.epoch!=generation() || command.token!=frame.token || GetTickCount64()-command.stamp>250) return;
-    if(state.held || std::abs(int(state.lx))>=5000 || std::abs(int(state.ly))>=5000 || std::abs(int(state.rx))>=5000 || std::abs(int(state.ry))>=5000 || state.lt>=30 || state.rt>=30) {cancel();return;}
-    if(command.confirm && consumedConfirm!=command.request) {
+    const bool sticks=std::abs(int(state.lx))>=5000 || std::abs(int(state.ly))>=5000 || std::abs(int(state.rx))>=5000 || std::abs(int(state.ry))>=5000;
+    if(awaitingRelease.load()) {if(sticks || state.held || state.lt>=30 || state.rt>=30) return;awaitingRelease=false;}
+    // As on the keyboard, an early Confirm is withheld and does not stop the search.
+    if(frame.confirmButton==pad::LT) state.lt=0;else if(frame.confirmButton==pad::RT) state.rt=0;
+    else if(frame.confirmButton>=0) state.held&=~pad::bit(frame.confirmButton);
+    if(sticks || state.held || state.lt>=30 || state.rt>=30) {cancelByPlayer();return;}
+    if(command.confirm) {
         if(frame.confirmButton<0) {cancel();return;}
         if(frame.confirmButton==pad::LT) state.lt=255;else if(frame.confirmButton==pad::RT) state.rt=255;else state.held|=pad::bit(frame.confirmButton);
-        consumedConfirm=command.request;destination=-1;
-    } else {state.lx=static_cast<int16_t>((command.mask&8?18000:0)-(command.mask&2?18000:0));state.ly=static_cast<int16_t>((command.mask&1?18000:0)-(command.mask&4?18000:0));}
+    } else if(claimMovement(command)) {state.lx=static_cast<int16_t>((command.mask&8?18000:0)-(command.mask&2?18000:0));state.ly=static_cast<int16_t>((command.mask&1?18000:0)-(command.mask&4?18000:0));}
 }
 }
 bool hiddenAirshipMenuAvailable() {Frame f;return setting(Setting::HiddenAirshipDestinations) && current(f);}
 bool beginHiddenAirshipSearch(unsigned target) {
     Frame f;if(target>=6 || !hiddenAirshipMenuAvailable() || !current(f,false)) return false;
-    stopAutoWalk();request.fetch_add(1);destination=static_cast<int>(target);if(wake) SetEvent(wake);return true;
+    stopAutoWalk();awaitingRelease=true;request.fetch_add(1);destination=static_cast<int>(target);if(wake) SetEvent(wake);return true;
 }
 bool readAirshipCoordinates() {Frame f;if(!current(f)) return false;readRequests.tryPush(f.epoch);if(wake) SetEvent(wake);return true;}
 void resetAirshipSearch() {resetAirshipDestinations();cancel();sentEpoch=0;sentToken=0;}
