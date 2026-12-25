@@ -92,15 +92,16 @@ void airshipSearchFixtures() {
         write<uint8_t>(flag,oldFlag);
     }
     // Closed loop against the measured native cursor: a ramp while held and a
-    // coast after release. Input reaches the cursor zero or one tick late.
+    // coast after release. A key must be down on two consecutive polls to
+    // register, and input reaches the cursor zero or one tick late.
     for(unsigned delay=0;delay<2;++delay) for(unsigned i=0;i<6;++i) {
-        double x=49.77,z=-42.9,v[2]{};unsigned pending=0,confirmedAt=0;
+        double x=49.77,z=-42.9,v[2]{};unsigned pending=0,held=0,confirmedAt=0;
         for(unsigned frame=0;frame<4;++frame) capture(float(x),0,float(z));
         check(beginHiddenAirshipSearch(i),"closed-loop search starts");
         for(unsigned tick=1;tick<900 && !confirmedAt;++tick) {
             drainAirshipSearchForTest();std::memset(keysDown,0,256);searchKeyboard(keysDown);
             if(keysDown[0x1c]) {confirmedAt=tick;break;}
-            const unsigned now=(keysDown[0xc8]?1:0)|(keysDown[0xcb]?2:0)|(keysDown[0xd0]?4:0)|(keysDown[0xcd]?8:0),mask=delay?pending:now;pending=now;
+            const unsigned now=(keysDown[0xc8]?1:0)|(keysDown[0xcb]?2:0)|(keysDown[0xd0]?4:0)|(keysDown[0xcd]?8:0),due=delay?pending:now,mask=due&held;pending=now;held=due;
             const int wanted[]={(mask&8?1:0)-(mask&2?1:0),(mask&1?1:0)-(mask&4?1:0)};
             for(unsigned axis=0;axis<2;++axis) {
                 if(wanted[axis]) v[axis]=v[axis]*wanted[axis]>0?std::copysign(std::min(std::abs(v[axis])+.2378,1.902),v[axis]):wanted[axis]*.4755;
