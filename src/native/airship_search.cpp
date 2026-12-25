@@ -34,6 +34,9 @@ std::atomic<unsigned> request{1};
 async::TryCaptureQueue<unsigned,32> readRequests;
 std::atomic<int> destination{-1};
 std::atomic<bool> startRequested{false};
+// The key or button that chose the destination is still physically down when
+// the search begins. Input is judged only after everything has been released.
+std::atomic<bool> awaitingRelease{false};
 HANDLE wake=nullptr;
 unsigned sentEpoch=0;uintptr_t sentToken=0; // native owner only
 unsigned consumedConfirm=0; // native input owner only
@@ -50,6 +53,10 @@ bool current(Frame& frame,bool allowMenu=true) {
     return !scene && !inBattle() && global==0x150f8 && airshipFreeSearchActive();
 }
 void cancel() { destination=-1;request.fetch_add(1); }
+void cancelByPlayer() { cancel();output(L"Airship search stopped",true,"mod-airship-search"); }
+void announceArrival(unsigned target) {
+    if(target<6) output(L"Cursor reached "+std::wstring(hiddenAirshipNames[target])+L", confirming",true,"mod-airship-search");
+}
 void captured(Event& e) {
     // Common00A3 already produced these values on the native script owner.
     if(e.args[0]!=2 || e.parentRva!=0x456cc0 || !nativeGameThread()) return;
@@ -102,7 +109,7 @@ void process() {
     if(target<0 || target>=6 || !have || !setting(Setting::HiddenAirshipDestinations)) {if(target>=0) cancel();input.publish(command);return;}
     if(serial!=previousRequest) {
         previousRequest=serial;best=1e9;improved=GetTickCount64();
-        outputAt(L"Moving search cursor to "+std::wstring(hiddenAirshipNames[target])+L". Movement or Cancel stops the search.",true,"mod-airship-search",f.epoch);
+        outputAt(L"Moving search cursor to "+std::wstring(hiddenAirshipNames[target])+L". Wait for it to arrive. It confirms by itself. Movement or Cancel stops the search.",true,"mod-airship-search",f.epoch);
     }
     const double dx=targets[target][0]-f.x,dz=targets[target][1]-f.z,distance=std::hypot(dx,dz);
     if(distance<best-.05) {best=distance;improved=GetTickCount64();}
@@ -119,34 +126,45 @@ void process() {
 }
 DWORD WINAPI worker(void*) {for(;;) {WaitForSingleObject(wake,20);process();}}
 void airshipKeyboard(uint8_t* keys) {
-    if(destination.load()<0) return;
+    const int target=destination.load();if(target<0) return;
     Frame frame;Input command;
     if(!setting(Setting::HiddenAirshipDestinations) || nativeInputUsesController() || !current(frame,false) ||
         !input.tryRead(command) || command.request!=request.load() || command.epoch!=generation() || command.token!=frame.token || GetTickCount64()-command.stamp>250) return;
-    for(auto scan:frame.movement) if(scan && scan<256 && (keys[scan]&0x80)) {cancel();return;}
-    if((keys[0x01]|keys[0x1c])&0x80 || (frame.confirmScan<256 && (keys[frame.confirmScan]&0x80))) {cancel();return;}
+    auto down=[&](unsigned scan) {return scan && scan<256 && (keys[scan]&0x80);};
+    const bool moving=std::any_of(frame.movement.begin(),frame.movement.end(),down);
+    const bool confirming=down(0x1c) || down(frame.confirmScan);
+    if(awaitingRelease.load()) {if(moving || confirming || down(0x01) || down(0x39)) return;awaitingRelease=false;}
+    if(moving || down(0x01)) {cancelByPlayer();return;}
+    // An early Confirm would only select empty map. Keep it from the game; the
+    // search presses Confirm itself on arrival.
+    keys[0x1c]=0;if(frame.confirmScan && frame.confirmScan<256) keys[frame.confirmScan]=0;
     if(command.confirm && consumedConfirm!=command.request) {
         if(!frame.confirmScan || frame.confirmScan>=256) {cancel();return;}
-        keys[frame.confirmScan]|=0x80;consumedConfirm=command.request;destination=-1;
+        keys[frame.confirmScan]|=0x80;consumedConfirm=command.request;destination=-1;announceArrival(target);
     } else for(unsigned i=0;i<4;++i) if(command.mask&(1u<<i)) {if(frame.movement[i]>0 && frame.movement[i]<256) keys[frame.movement[i]]|=0x80;else cancel();}
 }
 void airshipController(pad::State& state) {
-    if(destination.load()<0) return;
+    const int target=destination.load();if(target<0) return;
     Frame frame;Input command;
     if(!setting(Setting::HiddenAirshipDestinations) || !nativeInputUsesController() || !current(frame,false) ||
         !input.tryRead(command) || command.request!=request.load() || command.epoch!=generation() || command.token!=frame.token || GetTickCount64()-command.stamp>250) return;
-    if(state.held || std::abs(int(state.lx))>=5000 || std::abs(int(state.ly))>=5000 || std::abs(int(state.rx))>=5000 || std::abs(int(state.ry))>=5000 || state.lt>=30 || state.rt>=30) {cancel();return;}
+    const bool sticks=std::abs(int(state.lx))>=5000 || std::abs(int(state.ly))>=5000 || std::abs(int(state.rx))>=5000 || std::abs(int(state.ry))>=5000;
+    if(awaitingRelease.load()) {if(sticks || state.held || state.lt>=30 || state.rt>=30) return;awaitingRelease=false;}
+    // As on the keyboard, an early Confirm is withheld and does not stop the search.
+    if(frame.confirmButton==pad::LT) state.lt=0;else if(frame.confirmButton==pad::RT) state.rt=0;
+    else if(frame.confirmButton>=0) state.held&=~pad::bit(frame.confirmButton);
+    if(sticks || state.held || state.lt>=30 || state.rt>=30) {cancelByPlayer();return;}
     if(command.confirm && consumedConfirm!=command.request) {
         if(frame.confirmButton<0) {cancel();return;}
         if(frame.confirmButton==pad::LT) state.lt=255;else if(frame.confirmButton==pad::RT) state.rt=255;else state.held|=pad::bit(frame.confirmButton);
-        consumedConfirm=command.request;destination=-1;
+        consumedConfirm=command.request;destination=-1;announceArrival(target);
     } else {state.lx=static_cast<int16_t>((command.mask&8?18000:0)-(command.mask&2?18000:0));state.ly=static_cast<int16_t>((command.mask&1?18000:0)-(command.mask&4?18000:0));}
 }
 }
 bool hiddenAirshipMenuAvailable() {Frame f;return setting(Setting::HiddenAirshipDestinations) && current(f);}
 bool beginHiddenAirshipSearch(unsigned target) {
     Frame f;if(target>=6 || !hiddenAirshipMenuAvailable() || !current(f,false)) return false;
-    stopAutoWalk();request.fetch_add(1);destination=static_cast<int>(target);if(wake) SetEvent(wake);return true;
+    stopAutoWalk();awaitingRelease=true;request.fetch_add(1);destination=static_cast<int>(target);if(wake) SetEvent(wake);return true;
 }
 bool readAirshipCoordinates() {Frame f;if(!current(f)) return false;readRequests.tryPush(f.epoch);if(wake) SetEvent(wake);return true;}
 void resetAirshipSearch() {resetAirshipDestinations();cancel();sentEpoch=0;sentToken=0;}

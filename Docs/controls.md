@@ -234,7 +234,10 @@ controller, open the same picker with
 **View/Select then Start > Navigation > Hidden destinations for airship map**.
 Up/Down selects; Home/End selects the first/last item. Enter/Space applies,
 Escape cancels. Controller D-pad and LB/RB browse; A applies and B cancels.
-Native movement or Cancel stops assisted cursor motion. The picker provides no
+After you choose, release the keys and wait. The cursor travels to the destination,
+the mod says **Cursor reached**, and it presses Confirm for you. An early Confirm
+is ignored. Movement or Escape stops the search and says so.
+The picker provides no
 password list. User testing confirms the destination list reads and password
 entry works. Selecting a native destination reads **Proceed?** followed by its
 focused **Yes** or **No**, even while the destination list remains visible underneath.

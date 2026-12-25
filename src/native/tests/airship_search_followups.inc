@@ -66,6 +66,15 @@ void airshipSearchFixtures() {
     check(keysDown[0xc8] || keysDown[0xcb] || keysDown[0xd0] || keysDown[0xcd],"ordinary configured movement steers search cursor");
     std::memset(keysDown,0,256);keysDown[0xc8]=0x80;searchKeyboard(keysDown);std::memset(keysDown,0,256);searchKeyboard(keysDown);
     check(!keysDown[0xc8] && !keysDown[0xcb] && !keysDown[0xd0] && !keysDown[0xcd],"manual movement cancels injected search movement immediately");
+    // Enter is still physically down after it accepts a picker row.
+    check(beginHiddenAirshipSearch(0),"search restarts for held-key regression");drainAirshipSearchForTest();
+    const auto steering=[&] {return keysDown[0xc8] || keysDown[0xcb] || keysDown[0xd0] || keysDown[0xcd];};
+    for(unsigned frame=0;frame<3;++frame) {std::memset(keysDown,0,256);keysDown[0x1c]=0x80;searchKeyboard(keysDown);check(!steering(),"held picker key postpones search movement");}
+    std::memset(keysDown,0,256);searchKeyboard(keysDown);check(steering(),"releasing the picker key starts search movement instead of cancelling it");
+    std::memset(keysDown,0,256);keysDown[0x1c]=0x80;searchKeyboard(keysDown);check(!keysDown[0x1c] && steering(),"early Confirm is withheld and the search continues");
+    std::memset(keysDown,0,256);keysDown[0x01]=0x80;searchKeyboard(keysDown);
+    check(said.back().first==L"Airship search stopped","player cancellation is spoken");
+    std::memset(keysDown,0,256);searchKeyboard(keysDown);check(!steering(),"cancelled search stays stopped");
     constexpr float destinations[6][2]={{14.3147459f,-59.843399f},{72.0362701f,-36.3792343f},{30.5800018f,-74.6152496f},{35.0868149f,-57.518692f},{41.4966354f,-58.689209f},{14.2042418f,-42.8997765f}};
     for(unsigned i=0;i<6;++i) {
         capture(destinations[i][0],0,destinations[i][1]);drainAirshipSearchForTest();check(beginHiddenAirshipSearch(i),"each approved destination starts in current native search");drainAirshipSearchForTest();
