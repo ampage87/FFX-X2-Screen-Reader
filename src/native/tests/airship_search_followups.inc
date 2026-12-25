@@ -80,7 +80,16 @@ void airshipSearchFixtures() {
     for(unsigned i=0;i<6;++i) {
         for(unsigned frame=0;frame<4;++frame) capture(destinations[i][0],0,destinations[i][1]);drainAirshipSearchForTest();check(beginHiddenAirshipSearch(i),"each approved destination starts in current native search");drainAirshipSearchForTest();
         std::memset(keysDown,0,256);searchKeyboard(keysDown);check(keysDown[0x1c]&0x80,"region arrival uses the normal configured Confirm input");
-        std::memset(keysDown,0,256);searchKeyboard(keysDown);check(!keysDown[0x1c],"native confirmation is a single press, not a held key");
+        for(unsigned frame=0;frame<3;++frame) capture(destinations[i][0],0,destinations[i][1]);
+        drainAirshipSearchForTest();std::memset(keysDown,0,256);searchKeyboard(keysDown);check(!keysDown[0x1c],"native confirmation is a short press, not a held key");
+        for(unsigned frame=0;frame<42;++frame) capture(destinations[i][0],0,destinations[i][1]);
+        drainAirshipSearchForTest();std::memset(keysDown,0,256);searchKeyboard(keysDown);check(keysDown[0x1c]&0x80,"a missed confirmation is repeated");
+        const auto flag=address(0xd2ca90)+(i<3?0xc81:0xc82);constexpr uint8_t bits[]={1,4,0x80,1,2,4};const auto oldFlag=read<uint8_t>(flag);
+        write<uint8_t>(flag,uint8_t(oldFlag|bits[i]));capture(destinations[i][0],0,destinations[i][1]);drainAirshipSearchForTest();
+        std::memset(keysDown,0,256);searchKeyboard(keysDown);check(!keysDown[0x1c],"the native located flag ends the search");
+        check(beginHiddenAirshipSearch(i),"picker accepts a known destination");drainAirshipSearchForTest();
+        check(said.back().first==std::wstring(hiddenAirshipNames[i])+L" is already on your airship destination list","known destination is reported without moving");
+        write<uint8_t>(flag,oldFlag);
     }
     // Closed loop against the measured native cursor: a ramp while held and a
     // coast after release. Input reaches the cursor zero or one tick late.
@@ -102,7 +111,7 @@ void airshipSearchFixtures() {
         check(confirmedAt && std::abs(x-destinations[i][0])<.31 && std::abs(z-destinations[i][1])<.31,"search settles inside the destination before Confirm");
     }
     fixtureInputDevice(true);for(unsigned frame=0;frame<4;++frame) capture(destinations[1][0],0,destinations[1][1]);drainAirshipSearchForTest();check(beginHiddenAirshipSearch(1),"controller search starts");drainAirshipSearchForTest();
-    pad::State pad;searchController(pad);check(pad.held&pad::bit(pad::South),"controller arrival uses configured A button");pad={};searchController(pad);check(!pad.held,"controller confirmation releases on the next poll");
+    pad::State pad;searchController(pad);check(pad.held&pad::bit(pad::South),"controller arrival uses configured A button");for(unsigned frame=0;frame<3;++frame) capture(destinations[1][0],0,destinations[1][1]);drainAirshipSearchForTest();pad={};searchController(pad);check(!pad.held,"controller confirmation releases after a short press");
     capture(50,0,-43);drainAirshipSearchForTest();check(beginHiddenAirshipSearch(0),"search can restart after arrival");
     setSetting(Setting::HiddenAirshipDestinations,0);drainAirshipSearchForTest();setSetting(Setting::HiddenAirshipDestinations,1);
     std::memset(keysDown,0,256);fixtureInputDevice(false);searchKeyboard(keysDown);check(!keysDown[0xc8]&&!keysDown[0xcb]&&!keysDown[0xd0]&&!keysDown[0xcd],"turning setting off cancels a pending route and reenabling does not resume it");

@@ -22,6 +22,7 @@ struct Frame {
     unsigned epoch=0;uintptr_t token=0;uint64_t stamp=0;
     float x=0,y=0,z=0,forwardX=0,forwardZ=0;
     unsigned serial=0,still=0; // capture number; consecutive captures at rest
+    unsigned found=0;          // destinations already on the native list
     bool search=false,controlled=false,focused=false;
     std::array<unsigned,4> movement{};unsigned confirmScan=0;int confirmButton=-1;
 };
@@ -40,7 +41,7 @@ std::atomic<bool> startRequested{false};
 std::atomic<bool> awaitingRelease{false};
 HANDLE wake=nullptr;
 unsigned sentEpoch=0;uintptr_t sentToken=0; // native owner only
-unsigned consumedConfirm=0,consumedPulse=0; // native input owner only
+unsigned consumedPulse=0; // native input owner only
 constexpr float targets[6][2]={{14.3147459f,-59.843399f},{72.0362701f,-36.3792343f},
     {30.5800018f,-74.6152496f},{35.0868149f,-57.518692f},{41.4966354f,-58.689209f},{14.2042418f,-42.8997765f}};
 // Measured on the native cursor: it moves one Step on its first tick, gains
@@ -97,9 +98,9 @@ bool current(Frame& frame,bool allowMenu=true) {
 }
 void cancel() { destination=-1;request.fetch_add(1); }
 void cancelByPlayer() { cancel();output(L"Airship search stopped",true,"mod-airship-search"); }
-void announceArrival(unsigned target) {
-    if(target<6) output(L"Cursor reached "+std::wstring(hiddenAirshipNames[target])+L", confirming",true,"mod-airship-search");
-}
+// hiku2100 W34-W39 test and set these save bits when a region is located.
+// Order follows hiddenAirshipNames.
+constexpr struct {unsigned offset,bit;} foundFlags[6]={{0xc81,0x01},{0xc81,0x04},{0xc81,0x80},{0xc82,0x01},{0xc82,0x02},{0xc82,0x04}};
 void captured(Event& e) {
     // Common00A3 already produced these values on the native script owner.
     if(e.args[0]!=2 || e.parentRva!=0x456cc0 || !nativeGameThread()) return;
@@ -124,6 +125,8 @@ void captured(Event& e) {
         frame.still=std::hypot(frame.x-previous.x,frame.z-previous.z)<.01?previous.still+1:0;
     }
     previous=frame;
+    const auto save=address(0xd2ca90);
+    for(unsigned i=0;i<6;++i) if(read<uint8_t>(save+foundFlags[i].offset)&foundFlags[i].bit) frame.found|=1u<<i;
     frame.search=read<int>(global+0x150)==1;
     frame.controlled=(read<uint8_t>(fieldController)&2)!=0 && read<uintptr_t>(address(0xf00740))!=0;
     frame.focused=gameFocused();
@@ -154,23 +157,48 @@ void process() {
     }
     static unsigned previousRequest=0;static double best=0;static uint64_t improved=0;
     static Steering steering;static unsigned steeredSerial=0;
+    static bool confirming=false;static unsigned attempts=0,confirmSerial=0;
     const auto serial=request.load();const int target=destination.load();
     Input command;command.request=serial;command.epoch=f.epoch;command.token=f.token;command.stamp=f.stamp;command.serial=f.serial;
     if(target<0 || target>=6 || !have || !setting(Setting::HiddenAirshipDestinations)) {if(target>=0) cancel();input.publish(command);return;}
     if(serial!=previousRequest) {
-        previousRequest=serial;best=1e9;improved=GetTickCount64();steering={};steeredSerial=f.serial-1;
+        previousRequest=serial;best=1e9;improved=GetTickCount64();steering={};steeredSerial=f.serial-1;confirming=false;attempts=0;
+        if(f.found&(1u<<target)) {
+            cancel();outputAt(std::wstring(hiddenAirshipNames[target])+L" is already on your airship destination list",true,"mod-airship-search",f.epoch);
+            input.publish(command);return;
+        }
         outputAt(L"Moving search cursor to "+std::wstring(hiddenAirshipNames[target])+L". Wait for it to arrive. It confirms by itself. Movement or Cancel stops the search.",true,"mod-airship-search",f.epoch);
     }
     if(f.serial==steeredSerial) return; // one decision for each native capture
     steeredSerial=f.serial;
+    // The game speaks its own Located message.
+    if(f.found&(1u<<target)) {cancel();input.publish(command);return;}
     const double dx=targets[target][0]-f.x,dz=targets[target][1]-f.z,distance=std::hypot(dx,dz);
     if(distance<best-.05) {best=distance;improved=GetTickCount64();}
-    if(GetTickCount64()-improved>15000) {cancel();outputAt(L"Airship search stopped: the cursor could not reach the destination",true,"mod-airship-search",f.epoch);input.publish(command);return;}
+    if(!confirming && GetTickCount64()-improved>15000) {cancel();outputAt(L"Airship search stopped: the cursor could not reach the destination",true,"mod-airship-search",f.epoch);input.publish(command);return;}
     const double length=std::hypot(f.forwardX,f.forwardZ);
     if(!std::isfinite(length) || length<.001) {cancel();input.publish(command);return;}
     const double forwardX=f.forwardX/length,forwardZ=f.forwardZ/length;
     const double remaining[]={dx*forwardZ-dz*forwardX,dx*forwardX+dz*forwardZ};
-    steering.next(f,remaining,command);
+    if(!confirming) {
+        steering.next(f,remaining,command);
+        if(command.confirm) {
+            confirming=true;confirmSerial=f.serial;
+            outputAt(L"Cursor reached "+std::wstring(hiddenAirshipNames[target])+L", confirming",true,"mod-airship-search",f.epoch);
+        }
+    }
+    if(confirming) {
+        // The game can miss a press, or spend it closing an open message.
+        // Repeat until the destination is really on the native list.
+        if(f.serial-confirmSerial>=45) {
+            confirmSerial=f.serial;
+            if(++attempts>=6) {
+                cancel();outputAt(L"The cursor is on "+std::wstring(hiddenAirshipNames[target])+L", but the game did not add it. Press Confirm to try again.",true,"mod-airship-search",f.epoch);
+                input.publish(command);return;
+            }
+        }
+        command.confirm=f.serial-confirmSerial<3;
+    }
     if(serial==request.load()) input.publish(command);
 }
 DWORD WINAPI worker(void*) {for(;;) {WaitForSingleObject(wake,20);process();}}
@@ -182,7 +210,7 @@ bool claimMovement(const Input& command) {
     consumedPulse=command.serial;return true;
 }
 void airshipKeyboard(uint8_t* keys) {
-    const int target=destination.load();if(target<0) return;
+    if(destination.load()<0) return;
     Frame frame;Input command;
     if(!setting(Setting::HiddenAirshipDestinations) || nativeInputUsesController() || !current(frame,false) ||
         !input.tryRead(command) || command.request!=request.load() || command.epoch!=generation() || command.token!=frame.token || GetTickCount64()-command.stamp>250) return;
@@ -194,13 +222,13 @@ void airshipKeyboard(uint8_t* keys) {
     // An early Confirm would only select empty map. Keep it from the game; the
     // search presses Confirm itself on arrival.
     keys[0x1c]=0;if(frame.confirmScan && frame.confirmScan<256) keys[frame.confirmScan]=0;
-    if(command.confirm && consumedConfirm!=command.request) {
+    if(command.confirm) {
         if(!frame.confirmScan || frame.confirmScan>=256) {cancel();return;}
-        keys[frame.confirmScan]|=0x80;consumedConfirm=command.request;destination=-1;announceArrival(target);
+        keys[frame.confirmScan]|=0x80;
     } else if(claimMovement(command)) for(unsigned i=0;i<4;++i) if(command.mask&(1u<<i)) {if(frame.movement[i]>0 && frame.movement[i]<256) keys[frame.movement[i]]|=0x80;else cancel();}
 }
 void airshipController(pad::State& state) {
-    const int target=destination.load();if(target<0) return;
+    if(destination.load()<0) return;
     Frame frame;Input command;
     if(!setting(Setting::HiddenAirshipDestinations) || !nativeInputUsesController() || !current(frame,false) ||
         !input.tryRead(command) || command.request!=request.load() || command.epoch!=generation() || command.token!=frame.token || GetTickCount64()-command.stamp>250) return;
@@ -210,10 +238,9 @@ void airshipController(pad::State& state) {
     if(frame.confirmButton==pad::LT) state.lt=0;else if(frame.confirmButton==pad::RT) state.rt=0;
     else if(frame.confirmButton>=0) state.held&=~pad::bit(frame.confirmButton);
     if(sticks || state.held || state.lt>=30 || state.rt>=30) {cancelByPlayer();return;}
-    if(command.confirm && consumedConfirm!=command.request) {
+    if(command.confirm) {
         if(frame.confirmButton<0) {cancel();return;}
         if(frame.confirmButton==pad::LT) state.lt=255;else if(frame.confirmButton==pad::RT) state.rt=255;else state.held|=pad::bit(frame.confirmButton);
-        consumedConfirm=command.request;destination=-1;announceArrival(target);
     } else if(claimMovement(command)) {state.lx=static_cast<int16_t>((command.mask&8?18000:0)-(command.mask&2?18000:0));state.ly=static_cast<int16_t>((command.mask&1?18000:0)-(command.mask&4?18000:0));}
 }
 }
