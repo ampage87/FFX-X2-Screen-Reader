@@ -43,7 +43,7 @@ void retire() {
     detail={};previous={};visible=false;
 }
 // Native 8BA620 leaves browse (20) and swap selection (25) on logical mask100
-// alone, with no further question. The game never says so in text. A pad's
+// alone, with no further question. The game only draws "Exit" beside the key. A pad's
 // Select is reserved for mod commands, so only the keyboard key is named.
 TextRef finishHint(TextPlan& p) {
     if(nativeInputUsesController()) return 0;
