@@ -25,6 +25,17 @@ void airshipPassageFixtures() {
         {"nagi0000",225132,0x6722a493,27,6,-1,L"Chocobo Jump Spot to Calm Lands field",0x4},
         {"nagi0000",225368,0x42b3fc26,26,6,-1,L"Chocobo Jump Spot to Remiem Temple",0x4},
         {"nagi0000",225368,0x42b3fc26,27,6,-1,L"Chocobo Jump Spot to Calm Lands field",0x4},
+        {"mihn0400",26029,0x0a4e9ec7,14,6,-1,L"Chocobo Jump Spot to one treasure chest",0x4},
+        {"mihn0500",22292,0x6ea0c80d,7,6,-1,L"Chocobo Jump Spot to one treasure chest",0x4},
+        {"mihn0500",22292,0x6ea0c80d,8,6,-1,L"Chocobo Jump Spot to two treasure chests",0x4},
+        {"nagi0000",225132,0x6722a493,2,5,-1,L"Your parked chocobo",0x4},
+        {"nagi0000",225368,0x42b3fc26,2,5,-1,L"Your parked chocobo",0x4},
+        {"mihn0000",78638,0xe51c8943,2,5,-1,L"Your parked chocobo",0x4},
+        {"mihn0200",59050,0x1bf1ac2d,2,5,-1,L"Your parked chocobo",0x4},
+        {"mihn0400",26029,0x0a4e9ec7,3,5,-1,L"Your parked chocobo",0x4},
+        {"mihn0500",22292,0x6ea0c80d,3,5,-1,L"Your parked chocobo",0x4},
+        {"mihn0600",65421,0x69009061,2,5,-1,L"Your parked chocobo",0x4},
+        {"mihn0700",36795,0x91ea212b,2,5,-1,L"Your parked chocobo",0x4},
     };
     for(const auto& item:expected) {
         AtelScript script; script.name=item.script; script.codeLength=item.length; script.checksum=item.checksum;

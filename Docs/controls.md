@@ -451,7 +451,9 @@ Only verified character models enter NPCs. Collectible Al Bhed books are labelle
 **Primer**; ordinary readable books remain **Book**. Books and other props enter Objects;
 unverified models use Object rather than a guessed person. In the Calm Lands,
 Objects also lists the two **Chocobo Jump Spots**: "to Remiem Temple" and "to Calm
-Lands field". Press Confirm there while riding a chocobo. Events use their
+Lands field". Three more on the Mi'ihen Newroad each jump to treasure chests and
+back. Press Confirm there while riding a chocobo. The chocobo you last got off is
+listed under NPC as **Your parked chocobo** while it waits. Events use their
 script function or trial role. Selecting a destination does
 not generate a full Talk/Interact phrase; native dialogue and prompts are read
 through their existing UI events.

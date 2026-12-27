@@ -47,6 +47,22 @@ inline const NavigationPassageRecord navigationPassageTargets[] = {
     {"nagi0000",225132,0x6722a493,27,{27,6,-1,-1,L"Chocobo Jump Spot to Calm Lands field",EntryMask(0x4),2}},
     {"nagi0000",225368,0x42b3fc26,26,{26,6,-1,-1,L"Chocobo Jump Spot to Remiem Temple",EntryMask(0x4),2}},
     {"nagi0000",225368,0x42b3fc26,27,{27,6,-1,-1,L"Chocobo Jump Spot to Calm Lands field",EntryMask(0x4),2}},
+    // Mi'ihen Newroad feathers. Each jump opens its chest or chests and
+    // brings the rider back; an opened chest is skipped. The generated catalog
+    // calls these feathers Treasure chest, which hides that they need a ride.
+    {"mihn0400",26029,0x0a4e9ec7,14,{14,6,-1,-1,L"Chocobo Jump Spot to one treasure chest",EntryMask(0x4),2}},
+    {"mihn0500",22292,0x6ea0c80d,7,{7,6,-1,-1,L"Chocobo Jump Spot to one treasure chest",EntryMask(0x4),2}},
+    {"mihn0500",22292,0x6ea0c80d,8,{8,6,-1,-1,L"Chocobo Jump Spot to two treasure chests",EntryMask(0x4),2}},
+    // The chocobo the player last left behind. Its model is loaded only while
+    // it waits, and Talk mounts it, so the generated catalog omits it too.
+    {"nagi0000",225132,0x6722a493,2,{2,5,-1,-1,L"Your parked chocobo",EntryMask(0x4),2}},
+    {"nagi0000",225368,0x42b3fc26,2,{2,5,-1,-1,L"Your parked chocobo",EntryMask(0x4),2}},
+    {"mihn0000",78638,0xe51c8943,2,{2,5,-1,-1,L"Your parked chocobo",EntryMask(0x4),2}},
+    {"mihn0200",59050,0x1bf1ac2d,2,{2,5,-1,-1,L"Your parked chocobo",EntryMask(0x4),2}},
+    {"mihn0400",26029,0x0a4e9ec7,3,{3,5,-1,-1,L"Your parked chocobo",EntryMask(0x4),2}},
+    {"mihn0500",22292,0x6ea0c80d,3,{3,5,-1,-1,L"Your parked chocobo",EntryMask(0x4),2}},
+    {"mihn0600",65421,0x69009061,2,{2,5,-1,-1,L"Your parked chocobo",EntryMask(0x4),2}},
+    {"mihn0700",36795,0x91ea212b,2,{2,5,-1,-1,L"Your parked chocobo",EntryMask(0x4),2}},
     // Yuna's dropped sphere is an interactable only after its native reveal.
     {"mtgz0800",25957,0x2bb420e0,9,{9,6,-1,-1,L"Yuna's sphere",EntryMask(0x4),2}},
     // The two staircases share a native reveal gate, but remain distinct crossings.
