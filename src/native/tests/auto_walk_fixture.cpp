@@ -257,6 +257,14 @@ int main() {
     check(replans==before+1 && keyboard()[0xcd]==0x80,"blocked player replans and takes a bounded side step");
     for(unsigned i=0;i<133;++i) { clockValue+=100; updateAutoWalk(); }
     keys=keyboard(); check(!keys[0xc8] && !keys[0xcd] && speech.back()==L"Auto walk stopped: no progress","15-second no-progress cap releases all movement and speaks the reason");
+    // A route that first leads away from the destination for more than 15 s
+    // keeps walking while the remaining route shrinks, then still stops when stuck.
+    begin(); leg.start={0,0,0};leg.goal={0,0,300};leg.final={0,0,-50};leg.remaining=350;startAutoWalk();
+    for(unsigned i=0;i<250;++i) { player.z+=1; clockValue+=100; updateAutoWalk(); }
+    check(autoWalkActive() && speech.back()!=L"Auto walk stopped: no progress","a detour away from the destination counts as progress along the route");
+    for(unsigned i=0;i<152;++i) { clockValue+=100; updateAutoWalk(); }
+    check(!autoWalkActive() && speech.back()==L"Auto walk stopped: no progress","a player stuck on a detour still stops after 15 seconds");
+    leg.remaining=0;
     // Both assigned bindings and the exact native scan table are used.
     std::array<unsigned,100> config; config.fill(128);
     *reinterpret_cast<uintptr_t*>(address(0x1efb504))=reinterpret_cast<uintptr_t>(config.data());

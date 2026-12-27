@@ -78,6 +78,7 @@ void publishLeg() {
     auto& s=owned();LegSnapshot p;std::memset(&p,0,sizeof(p));p.revision=s.revision;
     if(s.legs.size()>1 && s.nextLeg<s.legs.size() && !s.destination.empty() && (s.routeEpoch==s.epoch || s.arrived)) {
         p.valid=1;p.leg.start=s.legs[s.nextLeg-1];p.leg.goal=s.legs[s.nextLeg];p.leg.final=s.legs.back();p.leg.epoch=s.epoch;p.leg.arrived=s.arrived;p.leg.collisionSerial=s.routeCollisionSerial;
+        for(size_t i=s.nextLeg;i+1<s.legs.size();++i) p.leg.remaining+=distanceXZ(s.legs[i],s.legs[i+1]);
         p.leg.pendingObservation=s.missing!=0;
         OwnedNavTarget copied;if(!captureOwnedNavTarget(s.target,copied)) {publishEmpty();return;}p.leg.target=copied.native;
     }
