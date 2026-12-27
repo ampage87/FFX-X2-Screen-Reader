@@ -449,7 +449,9 @@ Pathfinder NPCs use concise names from their interaction/script when available,
 otherwise a sprite or service role such as Al Bhed, Soldier, Villager or Priest.
 Only verified character models enter NPCs. Collectible Al Bhed books are labelled
 **Primer**; ordinary readable books remain **Book**. Books and other props enter Objects;
-unverified models use Object rather than a guessed person. Events use their
+unverified models use Object rather than a guessed person. In the Calm Lands,
+Objects also lists the two **Chocobo Jump Spots**: "to Remiem Temple" and "to Calm
+Lands field". Press Confirm there while riding a chocobo. Events use their
 script function or trial role. Selecting a destination does
 not generate a full Talk/Interact phrase; native dialogue and prompts are read
 through their existing UI events.

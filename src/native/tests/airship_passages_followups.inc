@@ -21,6 +21,10 @@ void airshipPassageFixtures() {
         {"hiku2000",13902,0x2372f284,18,1,-2,L"Elevator down. Confirm to ride",0x14},
         {"bvyt0900",37649,0x97fd6083,30,1,209,L"Exit 1",0x40},
         {"stbv0000",19861,0xada03b86,26,1,208,L"Exit 1",0x10},
+        {"nagi0000",225132,0x6722a493,26,6,-1,L"Chocobo Jump Spot to Remiem Temple",0x4},
+        {"nagi0000",225132,0x6722a493,27,6,-1,L"Chocobo Jump Spot to Calm Lands field",0x4},
+        {"nagi0000",225368,0x42b3fc26,26,6,-1,L"Chocobo Jump Spot to Remiem Temple",0x4},
+        {"nagi0000",225368,0x42b3fc26,27,6,-1,L"Chocobo Jump Spot to Calm Lands field",0x4},
     };
     for(const auto& item:expected) {
         AtelScript script; script.name=item.script; script.codeLength=item.length; script.checksum=item.checksum;
