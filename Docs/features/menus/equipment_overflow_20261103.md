@@ -29,6 +29,8 @@ help-window key (N by default). It asks nothing further unless Discard holds gea
 that cannot be thrown away. The first announcement names the configured keyboard
 key, and N is not captured for descriptions while the screen is active. Pads get
 no such hint because View/Select is reserved to arm a mod command.
+Simulator check 2026-12-27: the hint is spoken on entry, I reads the selection, N
+closes the screen and N reads descriptions again afterwards.
 
 The two native headings are image labels. Their mod-owned equivalents, Empty and
 Equipped have Japanese, English, French, Spanish, German, Italian, Chinese and
