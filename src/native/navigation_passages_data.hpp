@@ -39,6 +39,14 @@ inline const NavigationPassageRecord navigationPassageTargets[] = {
     {"hiku2000",13902,0x2372f284,18,{18,1,-2,-1,L"Elevator down. Confirm to ride",EntryMask(0x14),2}},
     {"bvyt0900",37649,0x97fd6083,30,{30,1,209,-1,L"Exit 1",EntryMask(0x40),2}},
     {"stbv0000",19861,0xada03b86,26,{26,1,208,-1,L"Exit 1",EntryMask(0x10),2}},
+    // Chocobo feathers (model 0x5057): Talk while riding makes the bird jump.
+    // Their callbacks only request native motion, so the generated catalog
+    // omits them. Worker26 leads down to the Remiem Temple ledge and worker27
+    // from that ledge down to the field. Both retail script variants.
+    {"nagi0000",225132,0x6722a493,26,{26,6,-1,-1,L"Chocobo Jump Spot to Remiem Temple",EntryMask(0x4),2}},
+    {"nagi0000",225132,0x6722a493,27,{27,6,-1,-1,L"Chocobo Jump Spot to Calm Lands field",EntryMask(0x4),2}},
+    {"nagi0000",225368,0x42b3fc26,26,{26,6,-1,-1,L"Chocobo Jump Spot to Remiem Temple",EntryMask(0x4),2}},
+    {"nagi0000",225368,0x42b3fc26,27,{27,6,-1,-1,L"Chocobo Jump Spot to Calm Lands field",EntryMask(0x4),2}},
     // Yuna's dropped sphere is an interactable only after its native reveal.
     {"mtgz0800",25957,0x2bb420e0,9,{9,6,-1,-1,L"Yuna's sphere",EntryMask(0x4),2}},
     // The two staircases share a native reveal gate, but remain distinct crossings.
