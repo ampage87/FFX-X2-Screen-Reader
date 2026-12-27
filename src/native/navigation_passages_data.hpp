@@ -47,7 +47,7 @@ inline const NavigationPassageRecord navigationPassageTargets[] = {
     {"nagi0000",225132,0x6722a493,27,{27,6,-1,-1,L"Chocobo Jump Spot to Calm Lands field",EntryMask(0x4),2}},
     {"nagi0000",225368,0x42b3fc26,26,{26,6,-1,-1,L"Chocobo Jump Spot to Remiem Temple",EntryMask(0x4),2}},
     {"nagi0000",225368,0x42b3fc26,27,{27,6,-1,-1,L"Chocobo Jump Spot to Calm Lands field",EntryMask(0x4),2}},
-    // Mi'ihen Newroad feathers. Each jump opens its chest or chests and
+    // Mi'ihen Highroad feathers. Each jump opens its chest or chests and
     // brings the rider back; an opened chest is skipped. The generated catalog
     // calls these feathers Treasure chest, which hides that they need a ride.
     {"mihn0400",26029,0x0a4e9ec7,14,{14,6,-1,-1,L"Chocobo Jump Spot to one treasure chest",EntryMask(0x4),2}},
