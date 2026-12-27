@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Routes and Auto walk now cross line-triggered events and exits instead of stopping at one end of the line. This includes both staircases in Dome - The Beyond, where the treasure chest appears only after either staircase is used.
 - Shift+F11 updates Cloister guidance when you undo a verified sphere transfer. This covers Besaid's pedestal and supported source recesses, and the opening sphere sequences in Kilika and Djose.
 - Battle targeting follows the selected action for HP or MP readouts, including after browsing equipment, Change, or Summon, and when a new turn reuses the same target.
 - A failed developer warp clears its temporary forced-jump flag when the original controller is still active and the flag can be read.

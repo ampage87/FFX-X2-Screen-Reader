@@ -158,9 +158,10 @@ std::vector<unsigned> interactionEntries(uintptr_t worker,EntryMask mask,unsigne
 InteractionZone interactionZone(uintptr_t worker,unsigned channels) {
     InteractionZone zone;
     const unsigned type=read<uint8_t>(read<uintptr_t>(worker));
-    if(type==6) {
+    if(type==5 || type==6) {
         std::array<uint8_t,0x4c> geometry{};
-        return copy(worker+0x284,geometry.data(),geometry.size())?playerEntryRegion(geometry,channels):zone;
+        if(!copy(worker+0x284,geometry.data(),geometry.size())) return zone;
+        return type==5?playerCrossingLine(geometry,channels):playerEntryRegion(geometry,channels);
     }
     if(type<1 || type>3 || !channels) return zone;
     const auto geometry=worker+0x558;
