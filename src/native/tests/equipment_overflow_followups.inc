@@ -43,6 +43,8 @@ void equipmentOverflowFixtures() {
         write<uintptr_t>(prompts-8,address(0x24c2100));write<uintptr_t>(prompts,address(0x24c2200));set<int>(0x1469ec8,0x20);
     };
     setSetting(Setting::MenuIndex,0);
+    // No configured Select key means no finish hint in the shared expectations.
+    const auto oldConfig=read<uintptr_t>(address(0x1efb504));set<uintptr_t>(0x1efb504,0);
     double native=0,usable=0,maximum=0;unsigned episodes=0;
     auto advance=[&] {event(0x4ba620,0);native+=fixtureNativeEventMs;usable+=fixtureUsableEventMs;maximum=std::max(maximum,fixtureNativeEventMs);++episodes;};
     for(bool standalone:{false,true})for(int automatic:{0,1}) {
@@ -64,7 +66,19 @@ void equipmentOverflowFixtures() {
         check(said.size()==again+1+automatic,"repeated valid warning remains a separate event");
         set<int>(0x1469ec8,0x2a);event(0x4ba620,0);check(!readSelectionDetail(),"leaving overflow retires its description");
     }
-    initialize();setSetting(Setting::AutoDetail,0);advance();
+    setSetting(Setting::AutoDetail,0);
+    initialize();check(contexts.at('N')(),"N reads descriptions before the capacity screen is up");
+    const auto selectConfig=address(0x2370000);
+    write<unsigned>(selectConfig+0x60+13*4,41);write<unsigned>(selectConfig+0x60+62*4,0);
+    set<uintptr_t>(0x1efb504,selectConfig);const auto selectName=nativeButtonMaskName(0x100);
+    check(!selectName.empty(),"configured Select key has a name");advance();
+    check(said.back().first==L"Equipment capacity exceeded., Choose equipment to keep., Press "+selectName+
+        L" to finish. Everything in the Discard list will be lost., Keep list, Sonic Steel","first focus names the key that finishes");
+    check(!contexts.at('N')(),"the game receives N while the capacity screen is up");
+    write<int>(fields+0x18,1);advance();check(said.back().first==L"Keep list, Hunter Sword","finish hint is not repeated on movement");
+    set<int>(0x1469ec8,0x2a);event(0x4ba620,0);check(contexts.at('N')(),"N returns to descriptions once the screen closes");
+    set<uintptr_t>(0x1efb504,0);
+    initialize();advance();
     // Native row/handle can stay fixed after the game swaps record contents.
     auto record=overflowGear(0x5000,nullptr);write<uint16_t>(record,0x7a02);advance();expect(L"Keep list, Hunter Sword","same-handle record mutation refreshes the focused name");
     write<uint8_t>(record+6,0);advance();expect(L"Keep list, Hunter Sword, Equipped","native equipped marker is announced");
@@ -92,6 +106,7 @@ void equipmentOverflowFixtures() {
     resetEquipmentOverflow();
     for(unsigned i=0;i<1000;++i) {event(0x4ba620,0);baselineNative+=fixtureNativeEventMs;}
     printf("METRIC overflow %u changed episodes native aggregate=%.3fms max=%.3fms capture-to-owned-output aggregate=%.3fms;1000 idle native aggregate=%.3fms disabled baseline=%.3fms; full fixture/drain overhead=%.3fms. Controlled native/getter/queue boundaries, not actual game or audible latency.\n",episodes,native,maximum,usable,idleNative,baselineNative,fullIdleMs);
+    set<uintptr_t>(0x1efb504,oldConfig);
     resetBattleResults();scene=oldScene;setSetting(Setting::AutoDetail,oldAuto);setSetting(Setting::MenuIndex,oldIndex);
     stub(0x3abbf0,gearRecord);stub(0x3a0c70,equipmentLabel);
     stub(0x4b6610,messageSubstitution);write<uintptr_t>(address(0x14676b0)+7*4,previousWindow);

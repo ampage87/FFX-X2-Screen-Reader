@@ -26,6 +26,8 @@ bool nativeGameThread() {return owner;}
 bool nativeResourceLoading() noexcept {return false;}
 bool hook(unsigned id,Handler enter,Handler leave) {listeners[id]={enter,leave};return true;}
 void hotkey(unsigned,void(*)(bool)) {}
+void hotkeyWhen(unsigned,void(*)(bool),bool(*)()) {}
+bool equipmentOverflowActive() {return false;}
 bool output(const std::wstring& text,bool interrupt,const char*) {
     if(owner) {std::fprintf(stderr,"FAIL: speech ran on native owner\n");std::exit(1);}
     if(!text.empty()) said.emplace_back(text,interrupt);return true;

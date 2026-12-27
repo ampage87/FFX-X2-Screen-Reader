@@ -5,4 +5,6 @@ namespace ffx {
 void beginEquipmentOverflow();
 void observeEquipmentOverflow();
 void resetEquipmentOverflow();
+// While true the game itself needs its Select key, which finishes the screen.
+bool equipmentOverflowActive();
 }

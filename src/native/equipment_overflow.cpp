@@ -5,6 +5,7 @@
 // Native layouts/phase evidence: Docs/features/menus/equipment_overflow_20261103.md.
 #include "equipment_overflow.hpp"
 #include "events.hpp"
+#include "input_device.hpp"
 #include "ready_game_text.hpp"
 #include "message_text.hpp"
 #include "settings.hpp"
@@ -41,7 +42,18 @@ void retire() {
     if(detail.serial && current.epoch==detail.epoch && current.serial==detail.serial) resetSelectionDetail();
     detail={};previous={};visible=false;
 }
+// Native 8BA620 leaves browse (20) and swap selection (25) on logical mask100
+// alone, with no further question. The game never says so in text. A pad's
+// Select is reserved for mod commands, so only the keyboard key is named.
+TextRef finishHint(TextPlan& p) {
+    if(nativeInputUsesController()) return 0;
+    const auto key=nativeButtonMaskName(0x100);
+    if(key.empty()) return 0;
+    const auto text=L"Press "+key+L" to finish. Everything in the Discard list will be lost.";
+    return planLiteral(p,text.c_str());
 }
+}
+bool equipmentOverflowActive() {return armed && visible && epoch==generation();}
 void beginEquipmentOverflow() {retire();armed=true;epoch=generation();}
 void resetEquipmentOverflow() {retire();armed=false;epoch=0;}
 void observeEquipmentOverflow() {
@@ -86,6 +98,7 @@ void observeEquipmentOverflow() {
     // substitution slots name equipment in discard warnings. Copy the same
     // resolved message operands; decoding raw bytes would omit that name.
     if(promptChanged) headline=planJoin(p,planMessage(p,7,key[5]),planMessage(p,7,key[6]));
+    if(!visible) headline=planJoin(p,headline,finishHint(p));
     headline=planJoin(p,headline,planLiteral(p,label(selectedSide)));
     const auto name=bytes[2]?planEquipmentName(p,record):planLiteral(p,label(2));
     headline=planJoin(p,headline,name);

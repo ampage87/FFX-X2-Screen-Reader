@@ -384,7 +384,11 @@ Battle results use two buffers: AP/Sphere Level/Next AP, then gil/current wallet
 and items/equipment. Arrows or comma/period review the active phase; I reads the
 assembled page on entry. Confirm finishing a rolling counter refreshes its values
 without replaying the animation steps. Review keeps its position during a refresh.
-The separate equipment-capacity screen retains native navigation.
+The separate equipment-capacity screen retains native navigation. Confirm picks an
+item, then its replacement in the other list. The game's own help-window key, **N**
+by default, finishes: everything left in the Discard list is lost, without another
+question. The mod names that key when the screen opens and leaves N to the game
+there; **I** still reads the selected equipment.
 Earned AP and gil speak regardless of Autodetail. Each character's sphere level
 gain speaks once after native counting completes, including a Confirm skip.
 Additional per-character statistics and item drops remain in the buffer;

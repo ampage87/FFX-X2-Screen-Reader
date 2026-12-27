@@ -24,6 +24,12 @@ on their producer transitions, including a later repetition of the same warning.
 There is no automatic discard, swap, confirmation, input injection or save edit.
 The native blocked/full-screen flow continues until the player resolves it.
 
+Native 8BA620 finishes from browse or swap selection only on logical mask100, the
+help-window key (N by default). It asks nothing further unless Discard holds gear
+that cannot be thrown away. The first announcement names the configured keyboard
+key, and N is not captured for descriptions while the screen is active. Pads get
+no such hint because View/Select is reserved to arm a mod command.
+
 The two native headings are image labels. Their mod-owned equivalents, Empty and
 Equipped have Japanese, English, French, Spanish, German, Italian, Chinese and
 Korean strings selected by the native UI locale getter. Prompts, names and

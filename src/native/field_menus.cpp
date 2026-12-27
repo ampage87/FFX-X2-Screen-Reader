@@ -6,6 +6,7 @@
 #include "esc_details.hpp"
 #include "ready_game_text.hpp"
 #include "naming.hpp"
+#include "equipment_overflow.hpp"
 #include "menu_list_text.hpp"
 #include <algorithm>
 
@@ -257,6 +258,7 @@ void namingHelpHotkey(bool shift) {
     if(!shift && readEnteredName()) return;
     helpHotkey(shift);
 }
+bool namingHelpAvailable() {return !equipmentOverflowActive();}
 void detailHotkey(bool shift) {
     if(!shift) {helpHotkey(false);return;}
     if(readEscControls()) return;
@@ -305,7 +307,9 @@ void installFieldMenus() {
     hook(0x4cd6a0, barBefore, increaseAfter);
     hook(0x4d5800, customizeBefore, customizeAfter);
     hotkey('I', detailHotkey);
-    hotkey('N', namingHelpHotkey);
+    // The equipment capacity screen is finished with the game's own Select key,
+    // N by default. I still reads the selected equipment there.
+    hotkeyWhen('N', namingHelpHotkey, namingHelpAvailable);
     installSaveLoadMenu();
     installFieldDetails();
     installAeonAttributes();
