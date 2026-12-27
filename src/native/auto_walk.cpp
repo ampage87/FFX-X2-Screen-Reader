@@ -37,7 +37,7 @@ unsigned epoch=0;
 uint64_t previous=0,octantSince=0,improved=0,movingSince=0,unstickUntil=0,collisionPendingSince=0;
 int octant=-1;
 bool unstickRight=false;
-double best=-1;
+double best=-1,bestRoute=-1;
 Point last;
 FieldControlsSnapshot messageGuard;
 std::array<unsigned,4> scans{0xc8,0xcb,0xd0,0xcd};
@@ -175,7 +175,7 @@ bool updateBattleHold(uint64_t now) {
         const bool modeChange=modeChangedAt && battleHoldSince>=modeChangedAt && battleHoldSince-modeChangedAt<=ModeChangeControlMs;
         if(modeChange && now-battleHoldSince>=200 && !unsafeReason()) {
             battleHold=NoBattleHold;modeChangedAt=0;
-            improved=now;octant=-1;unstickUntil=0;movingSince=now;best=-1;last=playerPosition();collisionPendingSince=0;
+            improved=now;octant=-1;unstickUntil=0;movingSince=now;best=bestRoute=-1;last=playerPosition();collisionPendingSince=0;
             recordLog("auto walk resumed: control returned after movement mode change");
             return false;
         }
@@ -200,7 +200,7 @@ bool updateBattleHold(uint64_t now) {
         return true;
     }
     battleHold=NoBattleHold;lightningPauseSince=0;
-    improved=now;octant=-1;unstickUntil=0;movingSince=now;best=-1;last=playerPosition();collisionPendingSince=0;
+    improved=now;octant=-1;unstickUntil=0;movingSince=now;best=bestRoute=-1;last=playerPosition();collisionPendingSince=0;
     if(resumeOutcome==-2) resumeOutcome=-1;
     recordLog("auto walk resumed after battle");
     return false;
@@ -227,7 +227,7 @@ void startAutoWalk() {
     if(leg.target.swimDepth && ((nativeInputUsesController() && diveButton<0) || (!nativeInputUsesController() && !diveScan))) {
         output(L"Auto walk unavailable: Dive has no configured control",false,"auto-walk"); return;
     }
-    epoch=generation(); maskEpoch=epoch; previous=0; octant=-1; best=-1;collisionPendingSince=0;
+    epoch=generation(); maskEpoch=epoch; previous=0; octant=-1; best=bestRoute=-1;collisionPendingSince=0;
     const auto now=nowMs(); improved=movingSince=now; unstickUntil=0;
     last=playerPosition(); cancel=false; engaged=true;
     scans=movementKeys();
@@ -285,7 +285,7 @@ void updateAutoWalk() {
         else if(now-collisionPendingSince>600) stop("collision route update unavailable",L"route blocked",true);
         return;
     }
-    if(collisionPendingSince) {collisionPendingSince=0;octant=-1;unstickUntil=0;movingSince=improved=now;best=-1;}
+    if(collisionPendingSince) {collisionPendingSince=0;octant=-1;unstickUntil=0;movingSince=improved=now;best=bestRoute=-1;}
     maskCollisionSerial=leg.collisionSerial;
     if(leg.target.inactive) { stop("destination inactive",L"destination inactive",true); return; }
     if(!leg.arrived && leg.epoch!=epoch) { stop("map changed"); return; }
@@ -338,8 +338,13 @@ void updateAutoWalk() {
     if(!leg.target.swimDepth) {
         if(delta>.1 || holdDepth) { last=player; movingSince=now; }
         const double distance=distanceXZ(player,leg.final)+(diveDown?leg.final.y-player.y:0);
+        // A long way round can lead away from the destination for well over 15 s,
+        // so a shorter remaining route counts as progress too.
+        const double route=distanceXZ(player,leg.goal)+leg.remaining;
         if(best<0 || distance<best-1) { best=distance; improved=now; }
+        else if(bestRoute<0 || route<bestRoute-1) improved=now;
         else if(now-improved>=15000) { stop("no progress",L"no progress"); return; }
+        if(bestRoute<0 || route<bestRoute-1) bestRoute=route;
     }
     if(holdDepth) {mask=diveDown?16u:0u;stamp=now;maskObservationRevision=observationRevision;return;}
     if(!leg.target.swimDepth && now-movingSince>1800 && now>=unstickUntil) {
@@ -460,7 +465,7 @@ void movementModeAfter(Event& e) {
     if(engaged && !cancel && epoch==generation() && ((from==0 && to==2) || (from==2 && to==0))) {
         recordLog("auto walk continues: movement mode %u to %u",from,to);modeChangedAt=nowMs();
         navCollisionRevision.fetch_add(1,std::memory_order_acq_rel);refreshNavCollision();
-        mask=0;octant=-1;unstickUntil=0;best=-1;improved=movingSince=nowMs();last=playerPosition();
+        mask=0;octant=-1;unstickUntil=0;best=bestRoute=-1;improved=movingSince=nowMs();last=playerPosition();
         return;
     }
     stop("movement mode changed",L"movement mode changed"); resetNavAudio();
