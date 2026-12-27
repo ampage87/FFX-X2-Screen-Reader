@@ -81,6 +81,19 @@ void reportedEventRuntimeFixtures() {
             } else {
                 check(entity.name==L"Staircase 1" || entity.name==L"Staircase 2",
                     "native staircase crossing retains its distinct authored event name");
+                // The line follows the player only while its reference is -1;
+                // a line that follows another worker or the camera is no place
+                // the player can walk to.
+                const auto line=workers+entity.worker*0x1000+0x284;
+                check(!entity.zone.valid,"a line that follows another reference has no walkable zone");
+                set<int16_t>(line+0x28,-1);
+                nav::WorkerFact fact;fact.type=5;fact.global=static_cast<unsigned>(entity.worker);
+                std::memcpy(fact.geometry.data(),reinterpret_cast<void*>(address(line)),fact.geometry.size());
+                for(const auto& zone:{interactionZone(address(workers+entity.worker*0x1000),0x10),nav::sceneInteractionZone(fact,0x10,0)})
+                    check(zone.valid && zone.crossing && !zone.talk && zone.shape==2 && zone.height==20 &&
+                        zone.center.z==200 && zone.end.x==120 && zone.end.z==220,
+                        "player-following staircase line is a crossing destination in both decoders");
+                check(!interactionZone(address(workers+entity.worker*0x1000),1).valid,"a crossing line offers no talk zone");
             }
             set<uint8_t>(workers+entity.worker*0x1000+0xab,0);
             refreshNavigationTarget(entity);

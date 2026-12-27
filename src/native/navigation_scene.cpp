@@ -194,6 +194,7 @@ std::wstring scenePersonName(const Scene& s,int index,const OwnedTextContext& co
 }
 InteractionZone sceneInteractionZone(const WorkerFact& w,unsigned channels,float extraTalkRange) {
     if(w.type==6) {auto z=playerEntryRegion(w.geometry,channels);z.worker=w.global;return z;}
+    if(w.type==5) {auto z=playerCrossingLine(w.geometry,channels);z.worker=w.global;return z;}
     InteractionZone z;if(w.type<1 || w.type>3 || !channels) return z;const auto& g=w.geometry;
     z.worker=w.global;z.shape=w.type;z.center={field<float>(g,0),field<float>(g,4),field<float>(g,8)};
     z.end={field<float>(g,0x30),field<float>(g,0x34),field<float>(g,0x38)};z.angle=field<float>(g,0x34);

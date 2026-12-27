@@ -26,4 +26,21 @@ inline InteractionZone playerEntryRegion(const std::array<uint8_t,0x4c>& bytes,u
         std::isfinite(zone.depth) && zone.depth>.25 && std::isfinite(zone.angle) && std::isfinite(zone.height);
     return zone;
 }
+// Type5 is a crossing line, the line counterpart of type6. The original line
+// check at 868040 reports channel4 whenever the moving reference at geometry+28
+// steps over the segment in either direction; only -1 follows the player. A
+// positive +1C limits the height difference. Other references (for example the
+// camera) are not places the player can walk to.
+inline InteractionZone playerCrossingLine(const std::array<uint8_t,0x4c>& bytes,unsigned channels) {
+    InteractionZone zone;
+    const auto scalar=[&](unsigned at) {float value;std::memcpy(&value,bytes.data()+at,sizeof(value));return value;};
+    int16_t reference=0;std::memcpy(&reference,bytes.data()+0x28,sizeof(reference));
+    if(!(channels&0x10) || reference!=-1) return zone;
+    zone.center={scalar(0),scalar(4),scalar(8)};zone.end={scalar(0x30),scalar(0x34),scalar(0x38)};
+    zone.height=scalar(0x1c);zone.shape=2;zone.crossing=true;zone.range=0;
+    zone.valid=std::isfinite(zone.center.x) && std::isfinite(zone.center.y) && std::isfinite(zone.center.z) &&
+        std::isfinite(zone.end.x) && std::isfinite(zone.end.y) && std::isfinite(zone.end.z) && std::isfinite(zone.height) &&
+        std::hypot(zone.end.x-zone.center.x,zone.end.z-zone.center.z)>.25;
+    return zone;
+}
 }
