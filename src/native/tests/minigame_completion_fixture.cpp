@@ -198,11 +198,16 @@ void enable(const Case& c) {setSetting(c.setting,1);}
 void success(const Case& c,unsigned course=4,int chosen=1,unsigned foreground=0xffffffffu) {
     if(foreground!=0xffffffffu) put(controller.data()+0xa,static_cast<uint16_t>(foreground));
     const auto writesBefore=mutations;emit(c,0,0,true,true,chosen);check(pending.size()==1 && mutations==writesBefore,"native observation queues without mutation");
-    releasePending();check(mutations>writesBefore && mutations-writesBefore<=8,"bounded original typed writes enter only during invocation");
+    releasePending();check(mutations>writesBefore && mutations-writesBefore<=12,"bounded original typed writes enter only during invocation");
     put(controller.data()+0xa,static_cast<uint16_t>(c.local));
     if(c.setting==Setting::ChocoboAssist) {
-        check(requestCount==(course==4?2u:1u) && receipts[0].local==109 && receipts[0].entry==2,"all courses enter original player finish");
-        if(course==4) check(receipts[1].local==108 && get(c,0x0c0000d3)==1,"Catcher enters original opponent finish with strictly negative raw-time inputs");
+        if(course!=4) check(requestCount==1 && receipts[0].local==109 && receipts[0].entry==2,"training courses enter original player finish");
+        else {
+            check(requestCount==3 && receipts[0].local==20 && receipts[0].entry==10 && receipts[1].local==89 && receipts[1].entry==33 &&
+                receipts[2].local==108 && receipts[2].entry==2,"Catcher stops the trainer's run and enters the original second finish, never the player's run past the line");
+            check(get(c,0x0c0000d3)==1 && get(c,0x0c0000b9)==0 && get(c,0x0c0000ba)==0 && get(c,0x0c0000bb)==0,"Catcher strictly negative raw-time inputs");
+            check(get(c,0x0c0000c4)==1 && (get(c,0x0d0000c9)&2),"player finish recorded before the trainer's");
+        }
         check(get(c,0x0c0000b0)==0 && get(c,0x0c0000b1)==0 && get(c,0x0c0000b2)==0,"actual timer result operands");
     } else if(c.setting==Setting::RemiemAssist) {
         const auto flags=get(c,0x01000a9b);unsigned expected=5;
@@ -273,7 +278,7 @@ int main() {try {
         auto s=script(test);const auto row=s.chunk+read<unsigned>(s.header+0x14)+test.index*8+4;const auto old=read<unsigned>(row);write<unsigned>(row,2);emit(test);check(pending.empty(),"changed live declaration refused");write<unsigned>(row,old);
         emit(test);cancelMinigameCompletion();releasePending();check(!mutations,"open/closed context retires queued work permanently");
         if(test.setting!=Setting::BlitzAssist) {
-            const auto local=test.setting==Setting::ChocoboAssist?109u:test.setting==Setting::RemiemAssist?102u:workers.size()==55?36u:25u;
+            const auto local=test.setting==Setting::ChocoboAssist?108u:test.setting==Setting::RemiemAssist?102u:workers.size()==55?36u:25u;
             const auto w=workerGetter(local);const auto flags=read<uint16_t>(w+0x34);write<uint16_t>(w+0x34,flags&~2u);
             emit(test);releasePending();check(!mutations,"disabled native target refuses all writes");write<uint16_t>(w+0x34,flags);
             const auto free=read<uintptr_t>(w+0x88);write<uintptr_t>(w+0x88,0);emit(test);releasePending();check(!mutations,"full native target queue refuses before writes");write<uintptr_t>(w+0x88,free);

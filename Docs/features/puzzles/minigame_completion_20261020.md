@@ -83,8 +83,8 @@ native replay hashes are in the external `proof.json` described below.
 
 | Resource | Code bytes / workers / FNV32 | Accepted trigger | Native finish/result entry |
 |---|---|---|---|
-| nagi0000 base |225132 /150 /6722a493 | W82:7, PC164090, index104 /0x0c0000b0; initialization163914 | Player W109:2 PC215637; Catcher opponent W108:2 PC215288 |
-| nagi0000 variant |225368 /150 /42b3fc26 | W82:7, PC164366, index104; initialization164190 | Player215873; opponent215524 |
+| nagi0000 base |225132 /150 /6722a493 | W82:7, PC164090, index104 /0x0c0000b0; initialization163914 | Player W109:2 PC215637; Catcher opponent W108:2 PC215288, trainer stop W20:10 PC46368, sound W89:33 PC173734 |
+| nagi0000 variant |225368 /150 /42b3fc26 | W82:7, PC164366, index104; initialization164190 | Player215873; opponent215524; trainer stop46368; sound173970 |
 | lmyt0000 |37071 /105 /ef16e26d | W35:7, PC23068, index17 /0x56000000; initialization22898 | Original finish-line collision W102:2 PC36147 |
 | mcfr0100 Central |78486 /55 /908ca3c3 | W37:8, PC31126, index50 /0x56000000; initial30841/30956 | Counter W36:6 PC30448, seventh-pickup chest W27:13 |
 | mcfr0200 North |14255 /40 /c248925f | W26:8, PC12339, index35 /0x56000000; initial12054/12169 | Counter W25:6 PC11661, seventh-pickup chest W17:13 |
@@ -104,7 +104,19 @@ from0x0d0000c9. Zero the three current timer operands0x0c0000b0..b2, player
 hits0x0c0000d5, trainer balloons0x0c0000d4 and trainer hits0x0c0000d6. Set player
 balloons0x0c0000d3 to1 for Catcher, otherwise0. This gives Catcher a strictly
 negative raw time: displayed0:00 alone does not satisfy the original perfect
-predicate. Request the original player finish, and Catcher's opponent finish.
+predicate. For the three training courses request the original player finish,
+W109:2.
+
+Catcher does not use W109:2 (changed December28). Only for Catcher, that entry
+requests W0:104, which runs the player to a fixed point beyond the finish line,
+and waits for the arrival. Requested from the starting line it never arrives:
+the game said "Finish!" and then held the player until W82's two-minute limit.
+Instead write what W109:2 records, player time0x0c0000b9..bb zero, winner
+0x0c0000c4 equal1 and finish bit2 in0x0d0000c9, then request the trainer's
+finish W108:2. With bit2 already set, W108:2 ends the race exactly as when the
+trainer crosses the line second. Before it, request W20:10, which ends the
+trainer's own run W20:20 that the results scene would otherwise wait for, and
+W89:33, the finish sound.
 W72 owns records, native perfect eligibility, reward274 and already-owned guards.
 The first three training stages use their own normal results rather than a
 Catcher-only activation or a guessed displayed-time change.
@@ -177,7 +189,7 @@ audio remain unconfirmed in this session.
 Four owner-local `Attempt` states and four fixed `Job` slots use serial/ticket
 identity, one pending action per activity, plus resource/allocation/signal identity.
 The common native action queue holds at most eight actions. A plan performs at
-most eight typed scalar writes and two native request/dispatch pairs; the rules
+most twelve typed scalar writes and three native request/dispatch pairs; the rules
 array has nine fixed variants. Global membership checks use the existing bounded
 native worker table (up to500); no scene-wide producer scan is added. No producer
 heap allocation was observed in the measured fixture paths.
