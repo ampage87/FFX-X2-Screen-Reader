@@ -71,6 +71,8 @@ for r in records:
     if kind == "ChocoboAssist":
         assert flow["workers"][109]["entries"][2] == targets[0]
         assert flow["workers"][108]["entries"][2] == targets[1]
+        assert flow["workers"][89]["entries"][33] == targets[2]
+        assert flow["workers"][20]["entries"][10] == 46368
         # Negative raw time is the native distinction between displayed zero
         # and the perfect result's persistent eligibility bit.
         branches = [s for b in flow["workers"][72]["blocks"] for s in b["statements"]]

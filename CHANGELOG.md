@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Chocobo training auto-success now completes the Catcher Chocobo race. It used to say "Finish!" at the start and then leave you waiting until the two-minute time limit.
 - Shift+F11 updates Cloister guidance when you undo a verified sphere transfer. This covers Besaid's pedestal and supported source recesses, and the opening sphere sequences in Kilika and Djose.
 - Battle targeting follows the selected action for HP or MP readouts, including after browsing equipment, Change, or Summon, and when a new turn reuses the same target.
 - A failed developer warp clears its temporary forced-jump flag when the original controller is still active and the flag can be read.
