@@ -23,6 +23,11 @@ void swimmingFixtures() {
         "swimming projects only the native current collision component");
     auto route=routePoints(mesh,playerPosition(),{95,-50,95});
     check(!route.empty() && route.back().y==-50,"swimming can cross mesh triangles without snapping to the floor");
+    // Besaid beach chests: a talk sphere on a shore above the water surface.
+    mesh.surfaceKnown=true;mesh.surfaceY=20;mesh.swimClearance=11;
+    InteractionZone shore;shore.center={90,0,90};shore.shape=1;shore.range=13;shore.height=-1;shore.talk=true;shore.valid=true;
+    route=interactionRoute(mesh,playerPosition(),shore);
+    check(!route.empty() && std::abs(route.back().y)<.001,"a swimmer's route ends standing on a shore above the water");
     set<uint8_t>(actor+0x186,0); mesh=readMesh();
     check(!mesh.fixedHeight && mesh.triangles[2].valid,"ordinary movement retains distinct floor heights");
     set<uint8_t>(actor+0x186,2); set<int>(0xf01a48,0); set<uintptr_t>(0xf01a44,0);

@@ -282,7 +282,10 @@ template<class Zone> double zoneDesiredY(const Zone& zone,Point p) {
 // swimmer at a matching depth; line exits and flat regions do not.
 double swimEndpointY(const Mesh& mesh,size_t triangle,Point p,const InteractionZone& zone,double current,bool horizontal) {
     if(horizontal || !swimDepthKnown(mesh) || !zoneNeedsDepth(zone)) return current;
-    const double bottom=swimFloorAt(mesh,triangle,p)-mesh.swimClearance;
+    const double floor=swimFloorAt(mesh,triangle,p),bottom=floor-mesh.swimClearance;
+    // Floor above the water is a shore or ledge: the player climbs out and
+    // stands there, as at the Besaid beach chests, instead of floating.
+    if(std::isfinite(floor) && floor<mesh.surfaceY) return floor;
     if(!std::isfinite(bottom) || bottom<=mesh.surfaceY) return mesh.surfaceY;
     return std::clamp(zoneDesiredY(zone,p),mesh.surfaceY,bottom);
 }
