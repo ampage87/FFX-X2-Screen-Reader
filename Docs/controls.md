@@ -462,6 +462,12 @@ script function or trial role. Selecting a destination does
 not generate a full Talk/Interact phrase; native dialogue and prompts are read
 through their existing UI events.
 
+Two celestial weapons are not in treasure chests. Objects lists their spots by name:
+**Sealed celestial weapon Caladbolg** in the Calm Lands and **Sealed celestial weapon
+Masamune** on Mushroom Rock Road. Press Confirm there with the Celestial Mirror. Where
+the mirror is made and weapons are strengthened, in Macalania Woods, is listed as
+**Celestial Mirror and weapon power-up spot**.
+
 Every navigation key refreshes nearby NPCs, shops, save spheres, treasure,
 exits and events from the current native state. A collected or disabled
 interaction can disappear without a map reload. While you stand still, moving

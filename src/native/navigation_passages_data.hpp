@@ -76,5 +76,13 @@ inline const NavigationPassageRecord navigationPassageTargets[] = {
     {"bjyt1000",7530,0xd13cfb8c,33,{33,6,-1,-1,L"Besaid seal",EntryMask(0x4),3}},
     {"bjyt1000",7530,0xd13cfb8c,34,{34,6,-1,-1,L"Macalania seal",EntryMask(0x4),3}},
     {"bjyt1000",7530,0xd13cfb8c,35,{35,6,-1,-1,L"Zanarkand seal",EntryMask(0x4),3}},
+    // Two celestial weapons are not in chests: their own script asks for the
+    // Celestial Mirror and hands the weapon over. The generated catalog calls
+    // these spots Choice event. nagi0000 has both retail script variants. The
+    // zone switches itself off once the weapon is taken.
+    {"nagi0000",225132,0x6722a493,96,{96,6,-1,-1,L"Sealed celestial weapon Caladbolg, needs Celestial Mirror",EntryMask(0x4),2}},
+    {"nagi0000",225368,0x42b3fc26,96,{96,6,-1,-1,L"Sealed celestial weapon Caladbolg, needs Celestial Mirror",EntryMask(0x4),2}},
+    {"kino0000",73393,0x91d50d89,47,{47,6,-1,-1,L"Sealed celestial weapon Masamune, needs Celestial Mirror",EntryMask(0x4),2}},
+    {"mcfr0100",78486,0x908ca3c3,38,{38,6,-1,-1,L"Celestial Mirror and weapon power-up spot",EntryMask(0x204),2}},
 };
 }
